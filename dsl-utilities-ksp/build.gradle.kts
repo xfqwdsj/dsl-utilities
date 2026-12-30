@@ -35,6 +35,7 @@ kotlin {
     // mode would not add any guarantee, so it is deliberately not applied.
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
+        freeCompilerArgs.add("-Xname-based-destructuring=complete")
     }
 }
 
