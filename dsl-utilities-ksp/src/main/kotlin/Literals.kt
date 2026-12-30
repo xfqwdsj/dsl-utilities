@@ -11,15 +11,10 @@ import com.squareup.kotlinpoet.INT
 import com.squareup.kotlinpoet.LONG
 import com.squareup.kotlinpoet.SHORT
 import com.squareup.kotlinpoet.STRING
-
-/** Unsigned integral types, which KotlinPoet defines no constants for. */
-private val UINT = ClassName("kotlin", "UInt")
-
-private val ULONG = ClassName("kotlin", "ULong")
-
-private val USHORT = ClassName("kotlin", "UShort")
-
-private val UBYTE = ClassName("kotlin", "UByte")
+import com.squareup.kotlinpoet.U_BYTE
+import com.squareup.kotlinpoet.U_INT
+import com.squareup.kotlinpoet.U_LONG
+import com.squareup.kotlinpoet.U_SHORT
 
 /**
  * One supported `@DslValue.initial` type: the class it parses, the detail of a constant that does
@@ -65,25 +60,25 @@ internal val initialFormats =
                 )
             }
         },
-        InitialFormat(UBYTE, "not a UByte constant") { initial ->
+        InitialFormat(U_BYTE, "not a UByte constant") { initial ->
             initial
                 .toLongOrNull()
                 ?.takeIf { it in 0..UByte.MAX_VALUE.toLong() }
                 ?.let { literalNumber("$it.toUByte()") }
         },
-        InitialFormat(USHORT, "not a UShort constant") { initial ->
+        InitialFormat(U_SHORT, "not a UShort constant") { initial ->
             initial
                 .toLongOrNull()
                 ?.takeIf { it in 0..UShort.MAX_VALUE.toLong() }
                 ?.let { literalNumber("$it.toUShort()") }
         },
-        InitialFormat(UINT, "not a UInt constant") { initial ->
+        InitialFormat(U_INT, "not a UInt constant") { initial ->
             initial
                 .toLongOrNull()
                 ?.takeIf { it in 0..UInt.MAX_VALUE.toLong() }
                 ?.let { literalNumber("${it}u") }
         },
-        InitialFormat(ULONG, "not a ULong constant") { initial ->
+        InitialFormat(U_LONG, "not a ULong constant") { initial ->
             initial.toULongOrNull()?.let { literalNumber("${it}uL") }
         },
         InitialFormat(FLOAT, "not a finite Float constant") { initial ->
