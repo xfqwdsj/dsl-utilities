@@ -364,6 +364,29 @@ internal fun builderType(
         FunSpec.builder(BUILD_FUNCTION)
             .addModifiers(memberVisibility)
             .returns(resultTypeName)
+            .apply {
+                if (valueProperties.any { it.required }) {
+                    addThrowsKdoc(
+                        ClassName("kotlin", "IllegalStateException"),
+                        "If a required value has not been set.",
+                    )
+                }
+                val failures = buildList {
+                    if (childScopes.isNotEmpty()) add("a required child is missing")
+                    if (
+                        requiredProperties.any { it.validator != null } ||
+                            listProperties.any { it.validator != null }
+                    )
+                        add("a build-time validator rejects a value")
+                }
+                if (failures.isNotEmpty()) {
+                    addThrowsKdoc(
+                        ClassName("kotlin", "IllegalArgumentException"),
+                        "If %L.",
+                        failures.joinToString(" or "),
+                    )
+                }
+            }
             .addCode(buildCode.build())
             .addStatement("return %T(%L)", resultTypeName, arguments.joinToCode(", "))
             .build(),
