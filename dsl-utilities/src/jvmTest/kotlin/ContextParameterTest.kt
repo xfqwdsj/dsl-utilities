@@ -1,7 +1,9 @@
 package top.ltfan.dslutilities.test
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import top.ltfan.dslutilities.DslBuilder
 import top.ltfan.dslutilities.DslChild
 import top.ltfan.dslutilities.DslList
@@ -59,5 +61,17 @@ class ContextParameterTest {
             assertEquals("read-4", "-".render(4))
             assertEquals("read5", result.labels.single()(5))
         }
+    }
+
+    @Test
+    fun `build KDoc describes the checks emitted for each builder`() {
+        fun source(name: String) =
+            File("build/generated/ksp")
+                .walkTopDown()
+                .first { it.name == "${name}DslBuilder.kt" }
+                .readText()
+        assertTrue("@throws kotlin.IllegalArgumentException" in source("ContextCommands"))
+        assertTrue("@throws kotlin.IllegalStateException" in source("RequiredValues"))
+        assertTrue("@throws" !in source("NamedChild"))
     }
 }
