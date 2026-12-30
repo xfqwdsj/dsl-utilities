@@ -13,15 +13,11 @@ internal class ElementFunctions(
     val shorthands: List<PropertySpec>,
 )
 
-/**
- * A class or object reference used as an expression: an object is referenced by name, a class
- * through its no-argument constructor.
- */
+/** An object reference used as an expression. */
 internal class Instantiation(
     val type: ClassName,
-    val construct: Boolean,
 ) {
-    fun code(context: FileContext): CodeBlock = context.expression(type, construct)
+    fun code(context: FileContext): CodeBlock = context.expression(type)
 }
 
 /**
@@ -75,8 +71,8 @@ internal class FileContext(
      * instead. Nested types are matched through their top-level class name, which is the name the
      * rendered reference starts with.
      */
-    fun expression(type: ClassName, construct: Boolean = false): CodeBlock {
-        val code = if (construct) CodeBlock.of("%T()", type) else CodeBlock.of("%T", type)
+    fun expression(type: ClassName): CodeBlock {
+        val code = CodeBlock.of("%T", type)
         val topLevelName = type.topLevelClassName().simpleName
         if (!isShadowed(type.simpleName) && !isShadowed(topLevelName)) return code
         aliasOfType(type)

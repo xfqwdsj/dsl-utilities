@@ -76,11 +76,13 @@ public annotation class DslBuilder(
  *   be combined with [initial].
  * @param hook An object or companion object implementing [DslValueHook], invoked before property
  *   access and assignment.
- * @param validator A [DslValidator] object or class. The generated setter calls `require` with this
- *   validator before storing the value. When unset, the property accepts every value.
- * @param mapper A [DslMapper] object or class defining how values of the declared property type map
- *   to and from the stored representation. When unset, the property stores the declared type
- *   directly. A nullable property with a mapper requires an [initial] value.
+ * @param validator An object or companion object implementing [DslValidator]. The generated setter
+ *   calls `require` with this validator before storing the value. When unset, the property accepts
+ *   every value.
+ * @param mapper An object or companion object implementing [DslMapper] defining how values of the
+ *   declared property type map to and from the stored representation. When unset, the property
+ *   stores the declared type directly. A nullable property with a mapper requires an [initial]
+ *   value.
  * @param message The message passed to `require` when validation fails. When empty, a message
  *   containing the property name is generated.
  * @param required Require an assignment before this mutable property can be read or built. An
@@ -115,8 +117,8 @@ public annotation class DslValue(
  *   unless the child declares `@DslChild` functions. The function builds the child value and adds
  *   it to the list. A child without required properties and without `@DslChild` functions also
  *   receives a property shorthand that adds a child built with the default configuration.
- * @param validator A [DslValidator] object or class applied to each element in the generated
- *   `build` function. When unset, every element is accepted.
+ * @param validator An object or companion object implementing [DslValidator] applied to each
+ *   element in the generated `build` function. When unset, every element is accepted.
  * @param message The message passed to `require` when element validation fails. When empty, a
  *   message containing the property name is generated.
  * @param hook An object or companion object implementing [DslListHook], invoked before list access

@@ -3,7 +3,6 @@ package top.ltfan.dslutilities.test
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -117,20 +116,6 @@ class GenerationEdgeCaseTest {
         assertEquals("items", itemsField)
         assertEquals("child", childField)
         assertEquals(0.5f, child.intensity)
-    }
-
-    @Test
-    fun `validator classes with default arguments or secondary constructors are callable`() {
-        val (value, secondary) = buildConstructorValidator()
-
-        assertEquals("valid", value)
-        assertEquals("valid-secondary", secondary)
-        assertFailsWith<IllegalArgumentException> {
-            buildConstructorValidator { this.value = "invalid" }
-        }
-        assertFailsWith<IllegalArgumentException> {
-            buildConstructorValidator { this.secondary = "other" }
-        }
     }
 
     @Test

@@ -631,7 +631,7 @@ class AliasHandlingTest {
     }
 
     @Test
-    fun `mapper classes named build are referenced safely`() {
+    fun `mapper objects named build are referenced safely`() {
         val result = buildBuildMapperName { value = "3" }
         assertEquals("3", result.value)
     }

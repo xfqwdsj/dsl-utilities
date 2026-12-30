@@ -408,25 +408,6 @@ interface BackingNamesDsl {
     @DslChild fun child(block: TransientEventDsl.() -> Unit = {})
 }
 
-class DefaultArgumentValidator(private val expected: String = "valid") : DslValidator<String> {
-    override fun validate(value: String): Boolean = value == expected
-}
-
-class SecondaryConstructorValidator private constructor(private val expected: String) :
-    DslValidator<String> {
-    constructor() : this("valid-secondary")
-
-    override fun validate(value: String): Boolean = value == expected
-}
-
-@DslBuilder
-interface ConstructorValidatorDsl {
-    @DslValue(initial = "valid", validator = DefaultArgumentValidator::class) var value: String
-
-    @DslValue(initial = "valid-secondary", validator = SecondaryConstructorValidator::class)
-    var secondary: String
-}
-
 interface ConcreteBackingName {
     val nameField: String
         get() = "default"
@@ -895,7 +876,7 @@ class nestedContainer {
 }
 
 @Suppress("ClassName")
-class build : DslMapper<Int, String> {
+object build : DslMapper<Int, String> {
     override fun toStored(value: String): Int = value.toInt()
 
     override fun toValue(stored: Int): String = stored.toString()

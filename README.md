@@ -112,11 +112,9 @@ function and child helper, and omits the child's property shorthand.
 `DslBuildHook<Spec>`; `beforeBuild(scope)` runs before build-time validation
 and the result snapshot.
 
-Provider and hook implementations must be declared as an `object` or companion object.
-Providers implement `DslInitialProvider<T>` and can return values of any property type.
+Provider, hook, validator, and mapper implementations must be declared as an `object` or companion
+object. Providers implement `DslInitialProvider<T>` and can return values of any property type.
 Validators implement `DslValidator<T>`; mappers implement `DslMapper<I, O>`.
-Class validators and mappers produce a deprecation warning in 2.x; declare them as `object`. Class support will be
-removed in 3.0.
 
 Value hooks implement `DslValueHook<T>`. List hooks implement `DslListHook<T>`;
 the generated builder wraps a hooked list so direct `add` and indexed

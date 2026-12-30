@@ -1,14 +1,11 @@
 package top.ltfan.dslutilities.ksp
 
-import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSClassDeclaration
-import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSNode
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeParameter
-import com.google.devtools.ksp.symbol.Modifier
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ksp.toClassName
 
@@ -34,7 +31,7 @@ internal fun Checker.validator(
             ?: run {
                 report(
                     property,
-                    "The validator of property $propertyName must be a class or object.",
+                    "The validator of property $propertyName must be an object or companion object.",
                 )
                 return null
             }
@@ -60,13 +57,7 @@ internal fun Checker.validator(
         )
         return null
     }
-    val prefix = instantiation(property, propertyName, declaration, "validator") ?: return null
-    if (prefix.construct)
-        logger.warn(
-            "Class validators are deprecated; declare the validator as an object. Class support will be removed in 3.0.",
-            property,
-        )
-    return prefix
+    return singletonInstantiation(property, propertyName, declaration, "validator")
 }
 
 /**
@@ -89,7 +80,10 @@ internal fun Checker.mapper(
     val declaration =
         resolvedMapper.declaration as? KSClassDeclaration
             ?: run {
-                report(property, "The mapper of property $propertyName must be a class or object.")
+                report(
+                    property,
+                    "The mapper of property $propertyName must be an object or companion object.",
+                )
                 return null
             }
     if (declaration.typeParameters.isNotEmpty()) {
@@ -122,12 +116,8 @@ internal fun Checker.mapper(
         )
         return null
     }
-    val target = instantiation(property, propertyName, declaration, "mapper") ?: return null
-    if (target.construct)
-        logger.warn(
-            "Class mappers are deprecated; declare the mapper as an object. Class support will be removed in 3.0.",
-            property,
-        )
+    val target =
+        singletonInstantiation(property, propertyName, declaration, "mapper") ?: return null
     val storageTypeName = renderTypeName(property, storedType) ?: return null
     return MapperInfo(target, storageTypeName, storedType)
 }
@@ -154,7 +144,7 @@ internal fun Checker.initialProvider(
             ?: run {
                 report(
                     property,
-                    "The initial provider of property $propertyName must be a class or object.",
+                    "The initial provider of property $propertyName must be an object or companion object.",
                 )
                 return null
             }
@@ -201,7 +191,10 @@ internal fun Checker.hook(
     val declaration =
         resolvedHook.declaration as? KSClassDeclaration
             ?: run {
-                report(property, "The hook of property $propertyName must be a class or object.")
+                report(
+                    property,
+                    "The hook of property $propertyName must be an object or companion object.",
+                )
                 return null
             }
     if (declaration.typeParameters.isNotEmpty()) {
@@ -258,7 +251,7 @@ internal fun Checker.buildHook(spec: KSClassDeclaration, hookType: KSType?): Ins
         report(spec, "@DslBuilder.buildHook is not visible from generated code.")
         return null
     }
-    return Instantiation(declaration.toClassName(), construct = false)
+    return Instantiation(declaration.toClassName())
 }
 
 private fun Checker.singletonInstantiation(
@@ -274,66 +267,18 @@ private fun Checker.singletonInstantiation(
         )
         return null
     }
-    return instantiation(property, propertyName, declaration, role)
-}
-
-internal fun Checker.instantiation(
-    property: KSPropertyDeclaration,
-    propertyName: String,
-    declaration: KSClassDeclaration,
-    role: String,
-): Instantiation? {
     if (declaration.qualifiedName == null) {
         report(property, "The $role of property $propertyName has no qualified name.")
         return null
     }
-    var containingDeclaration: KSDeclaration? = declaration
-    while (containingDeclaration != null) {
-        if (!isAccessibleFromGeneratedCode(containingDeclaration)) {
-            report(
-                property,
-                "The $role of property $propertyName is not visible from generated code.",
-            )
-            return null
-        }
-        containingDeclaration = containingDeclaration.parentDeclaration
+    if (!isVisible(declaration)) {
+        report(
+            property,
+            "The $role of property $propertyName is not visible from generated code.",
+        )
+        return null
     }
-    return when {
-        declaration.isCompanionObject || declaration.classKind == ClassKind.OBJECT ->
-            Instantiation(declaration.toClassName(), construct = false)
-
-        declaration.classKind == ClassKind.CLASS -> {
-            if (
-                Modifier.ABSTRACT in declaration.modifiers ||
-                    Modifier.SEALED in declaration.modifiers ||
-                    Modifier.INNER in declaration.modifiers
-            ) {
-                report(
-                    property,
-                    "The $role of property $propertyName must be a concrete, non-inner class.",
-                )
-                return null
-            }
-            val callable =
-                declaration.getConstructors().any { constructor ->
-                    constructor.parameters.all { it.hasDefault || it.isVararg } &&
-                        isAccessibleFromGeneratedCode(constructor)
-                }
-            if (callable) Instantiation(declaration.toClassName(), construct = true)
-            else {
-                report(
-                    property,
-                    "The $role of property $propertyName is a class without an accessible constructor callable with no arguments.",
-                )
-                null
-            }
-        }
-
-        else -> {
-            report(property, "The $role of property $propertyName must be a class or object.")
-            null
-        }
-    }
+    return Instantiation(declaration.toClassName())
 }
 
 /**
