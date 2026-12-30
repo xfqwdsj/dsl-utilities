@@ -9,21 +9,26 @@ import kotlin.test.assertTrue
 class LambdaDslTest {
     @Test
     fun `lambda properties accept the rendered types`() {
-        val dsl = buildLambda {
-            plain = {}
-            withReceiver = { length }
-            withParameters = { x, y -> x > 0 && y.isNotEmpty() }
-            marked = {}
-            markedWithReceiver = { length }
-            suspending = {}
-        }
+        val (plain, withReceiver, withParameters, marked, markedWithReceiver, suspending) =
+            buildLambda {
+                plain = {}
+                withReceiver = {
+                    val _ = length
+                }
+                withParameters = { x, y -> x > 0 && y.isNotEmpty() }
+                marked = {}
+                markedWithReceiver = {
+                    val _ = length
+                }
+                suspending = {}
+            }
 
-        assertNotNull(dsl.plain)
-        assertNotNull(dsl.withReceiver)
-        assertNotNull(dsl.withParameters)
-        assertNotNull(dsl.marked)
-        assertNotNull(dsl.markedWithReceiver)
-        assertNotNull(dsl.suspending)
+        assertNotNull(plain)
+        assertNotNull(withReceiver)
+        assertNotNull(withParameters)
+        assertNotNull(marked)
+        assertNotNull(markedWithReceiver)
+        assertNotNull(suspending)
     }
 
     @Test

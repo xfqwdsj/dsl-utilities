@@ -22,12 +22,13 @@ class HierarchyRegressionTest {
 
     @Test
     fun `distinct child helpers across lists target their own list`() {
-        val lists = buildSeparateLists {
-            transientEvent { intensity = 0.5f }
-            continuousEvent { duration = 10 }
-        }
+        val (transientEvents, continuousEvents) =
+            buildSeparateLists {
+                transientEvent { intensity = 0.5f }
+                continuousEvent { duration = 10 }
+            }
 
-        assertEquals(1, lists.transientEvents.size)
-        assertEquals(1, lists.continuousEvents.size)
+        assertEquals(1, transientEvents.size)
+        assertEquals(1, continuousEvents.size)
     }
 }

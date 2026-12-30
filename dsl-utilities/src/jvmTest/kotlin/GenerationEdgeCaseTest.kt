@@ -27,11 +27,12 @@ class GenerationEdgeCaseTest {
 
     @Test
     fun `escaped and reserved required names generate valid entry points`() {
-        val result = buildReservedNames(`when` = "now", block = "body", builder = "factory")
+        val (`when`, block, builder) =
+            buildReservedNames(`when` = "now", block = "body", builder = "factory")
 
-        assertEquals("now", result.`when`)
-        assertEquals("body", result.block)
-        assertEquals("factory", result.builder)
+        assertEquals("now", `when`)
+        assertEquals("body", block)
+        assertEquals("factory", builder)
     }
 
     @Test
@@ -104,30 +105,31 @@ class GenerationEdgeCaseTest {
 
     @Test
     fun `backing names avoid DSL properties and child scopes`() {
-        val result = buildBackingNames {
-            items.add("item")
-            child { intensity = 0.5f }
-        }
+        val (name, nameField, itemsField, childField, items, child) =
+            buildBackingNames {
+                items.add("item")
+                child { intensity = 0.5f }
+            }
 
-        assertEquals("name", result.name)
-        assertEquals("field", result.nameField)
-        assertEquals(listOf("item"), result.items)
-        assertEquals("items", result.itemsField)
-        assertEquals("child", result.childField)
-        assertEquals(0.5f, result.child.intensity)
+        assertEquals("name", name)
+        assertEquals("field", nameField)
+        assertEquals(listOf("item"), items)
+        assertEquals("items", itemsField)
+        assertEquals("child", childField)
+        assertEquals(0.5f, child.intensity)
     }
 
     @Test
     fun `validator classes with default arguments or secondary constructors are callable`() {
-        val result = buildConstructorValidator()
+        val (value, secondary) = buildConstructorValidator()
 
-        assertEquals("valid", result.value)
-        assertEquals("valid-secondary", result.secondary)
+        assertEquals("valid", value)
+        assertEquals("valid-secondary", secondary)
         assertFailsWith<IllegalArgumentException> {
-            buildConstructorValidator { value = "invalid" }
+            buildConstructorValidator { this.value = "invalid" }
         }
         assertFailsWith<IllegalArgumentException> {
-            buildConstructorValidator { secondary = "other" }
+            buildConstructorValidator { this.secondary = "other" }
         }
     }
 
@@ -146,7 +148,7 @@ class GenerationEdgeCaseTest {
                 it.name == "EscapedCharInitialDslBuilder.kt"
             }
         assertNotNull(builder, "EscapedCharInitialDslBuilder.kt was not generated")
-        val text = builder.readText()
+        val content = builder.readText()
         val escapes =
             listOf(
                 "'\\u0000'",
@@ -160,21 +162,32 @@ class GenerationEdgeCaseTest {
                 "'\\ud800'",
             )
         for (escape in escapes) {
-            assertTrue(text.contains(escape), text)
+            assertTrue(content.contains(escape), content)
         }
-        assertTrue(text.contains("\"lone \\ud800 surrogate\""), text)
+        assertTrue(content.contains("\"lone \\ud800 surrogate\""), content)
 
-        val result = buildEscapedCharInitial {}
-        assertEquals('\u0000', result.nul)
-        assertEquals('\u0008', result.backspace)
-        assertEquals('\u007f', result.delete)
-        assertEquals('\u2028', result.lineSeparator)
-        assertEquals('\u2029', result.paragraphSeparator)
-        assertEquals('\ufeff', result.format)
-        assertEquals('\ue000', result.privateUse)
-        assertEquals('\u0378', result.unassigned)
-        assertEquals('\uD800', result.surrogate)
-        assertEquals("lone \uD800 surrogate", result.text)
+        val (
+            nul,
+            backspace,
+            delete,
+            lineSeparator,
+            paragraphSeparator,
+            format,
+            privateUse,
+            unassigned,
+            surrogate,
+            text) =
+            buildEscapedCharInitial {}
+        assertEquals('\u0000', nul)
+        assertEquals('\u0008', backspace)
+        assertEquals('\u007f', delete)
+        assertEquals('\u2028', lineSeparator)
+        assertEquals('\u2029', paragraphSeparator)
+        assertEquals('\ufeff', format)
+        assertEquals('\ue000', privateUse)
+        assertEquals('\u0378', unassigned)
+        assertEquals('\uD800', surrogate)
+        assertEquals("lone \uD800 surrogate", text)
     }
 
     @Test
@@ -188,10 +201,10 @@ class GenerationEdgeCaseTest {
         assertTrue(text.contains("= 0.1f"), text)
         assertTrue(text.contains("= 1.0E30f"), text)
 
-        val result = buildFloatingPointInitial {}
-        assertEquals(0.1f, result.ratio)
-        assertEquals(1e30f, result.huge)
-        assertEquals(1e-320, result.tiny)
+        val (ratio, huge, tiny) = buildFloatingPointInitial {}
+        assertEquals(0.1f, ratio)
+        assertEquals(1e30f, huge)
+        assertEquals(1e-320, tiny)
     }
 
     @Test
@@ -205,9 +218,9 @@ class GenerationEdgeCaseTest {
         assertTrue(text.contains("\"value \\ud800 message\""), text)
         assertTrue(text.contains("\"list \\ud800 message\""), text)
 
-        val result = buildEscapedMessage(value = "ok") { items.add("ok") }
-        assertEquals("ok", result.value)
-        assertEquals(listOf("ok"), result.items)
+        val (value, items) = buildEscapedMessage(value = "ok") { items.add("ok") }
+        assertEquals("ok", value)
+        assertEquals(listOf("ok"), items)
     }
 
     @Test
@@ -223,13 +236,18 @@ class GenerationEdgeCaseTest {
         assertTrue(text.contains("GappedOuter<String>.GappedMiddle.GappedLeaf<Long>"), text)
 
         val outer = GenericOuter<String>()
-        val inner = outer.GenericInner<Int>()
-        val layered = LayeredOuter<String>().LayeredMiddle<Int>().LayeredLeaf<Long>()
-        val gapped = GappedOuter<String>().GappedMiddle().GappedLeaf<Long>()
-        val result = buildGenericOuterInner(inner = inner, layered = layered, gapped = gapped)
-        assertSame(inner, result.inner)
-        assertSame(layered, result.layered)
-        assertSame(gapped, result.gapped)
+        val expectedInner = outer.GenericInner<Int>()
+        val expectedLayered = LayeredOuter<String>().LayeredMiddle<Int>().LayeredLeaf<Long>()
+        val expectedGapped = GappedOuter<String>().GappedMiddle().GappedLeaf<Long>()
+        val (inner, layered, gapped) =
+            buildGenericOuterInner(
+                inner = expectedInner,
+                layered = expectedLayered,
+                gapped = expectedGapped,
+            )
+        assertSame(expectedInner, inner)
+        assertSame(expectedLayered, layered)
+        assertSame(expectedGapped, gapped)
     }
 
     @Test

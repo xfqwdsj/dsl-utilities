@@ -13,13 +13,14 @@ import top.ltfan.dslutilities.test.collision.toList
 class AliasHandlingTest {
     @Test
     fun `function type aliases bind the child receiver`() {
-        val result = buildAliasedChildScope {
-            aliasedChild { intensity = 0.5f }
-            aliasedUnitChild { sharpness = 1f }
-        }
+        val (aliasedChild, aliasedUnitChild) =
+            buildAliasedChildScope {
+                aliasedChild { intensity = 0.5f }
+                aliasedUnitChild { sharpness = 1f }
+            }
 
-        assertEquals(0.5f, result.aliasedChild.intensity)
-        assertEquals(1f, result.aliasedUnitChild.sharpness)
+        assertEquals(0.5f, aliasedChild.intensity)
+        assertEquals(1f, aliasedUnitChild.sharpness)
     }
 
     @Test
@@ -59,16 +60,16 @@ class AliasHandlingTest {
         val builder = AliasedInheritanceDslBuilder(extra = 5)
         assertEquals(7, builder.defaulted)
 
-        val inherited =
+        val (extra, aliasOwn, base) =
             builder
                 .apply {
                     aliasOwn = "own"
                 }
                 .build()
 
-        assertEquals(5, inherited.extra)
-        assertEquals("base", inherited.base)
-        assertEquals("own", inherited.aliasOwn)
+        assertEquals(5, extra)
+        assertEquals("base", base)
+        assertEquals("own", aliasOwn)
     }
 
     @Test
@@ -236,10 +237,10 @@ class AliasHandlingTest {
 
     @Test
     fun `aliased supertypes of generic middle bases contribute their members`() {
-        val result = buildAliasedValueMid(value = "inherited")
+        val (value, own) = buildAliasedValueMid(value = "inherited")
 
-        assertEquals("inherited", result.value)
-        assertEquals("own", result.own)
+        assertEquals("inherited", value)
+        assertEquals("own", own)
     }
 
     @Test
@@ -262,14 +263,14 @@ class AliasHandlingTest {
         assertTrue(text.contains("List<@MaxBytes(atMost = 3.toByte()) String>?"), text)
         assertTrue(text.contains("Map<String, List<@MaxBytes(atMost = 4.toByte()) Int>>"), text)
 
-        val result =
+        val (value, nested) =
             buildGenericArgumentAnnotation(
                 value = listOf("a"),
                 nested = mapOf("key" to listOf(1)),
             )
 
-        assertEquals(listOf("a"), result.value)
-        assertEquals(mapOf("key" to listOf(1)), result.nested)
+        assertEquals(listOf("a"), value)
+        assertEquals(mapOf("key" to listOf(1)), nested)
     }
 
     @Test
@@ -388,14 +389,14 @@ class AliasHandlingTest {
         assertTrue(text.contains("Map<String, List<@MaxBytes(atMost = 20.toByte()) Int>>"), text)
         assertTrue(text.contains("List<List<List<@MaxBytes(atMost = 20.toByte()) Int>>>"), text)
 
-        val result =
+        val (map, triple) =
             buildNestedWrapped(
                 map = mapOf("key" to listOf(1)),
                 triple = listOf(listOf(listOf(2))),
             )
 
-        assertEquals(mapOf("key" to listOf(1)), result.map)
-        assertEquals(listOf(listOf(listOf(2))), result.triple)
+        assertEquals(mapOf("key" to listOf(1)), map)
+        assertEquals(listOf(listOf(listOf(2))), triple)
     }
 
     @Test
@@ -669,12 +670,13 @@ class AliasHandlingTest {
 
     @Test
     fun `child builder constructors shadowed by members are aliased`() {
-        val result = buildCaptureChildBuilder {
-            child { value = 1 }
-            NamedChildDslBuilder { value = 2 }
-        }
-        assertEquals(1, result.child.value)
-        assertEquals(2, result.NamedChildDslBuilder.value)
+        val [child, builder] =
+            buildCaptureChildBuilder {
+                child { value = 1 }
+                NamedChildDslBuilder { value = 2 }
+            }
+        assertEquals(1, child.value)
+        assertEquals(2, builder.value)
     }
 
     @Test
@@ -685,17 +687,17 @@ class AliasHandlingTest {
 
     @Test
     fun `negative boundary initial values are rendered as literals`() {
-        val result = buildNegativeBoundaryInitial {}
-        assertEquals(Short.MIN_VALUE, result.short)
-        assertEquals(Byte.MIN_VALUE, result.byte)
-        assertEquals(Long.MIN_VALUE, result.long)
+        val (short, byte, long) = buildNegativeBoundaryInitial {}
+        assertEquals(Short.MIN_VALUE, short)
+        assertEquals(Byte.MIN_VALUE, byte)
+        assertEquals(Long.MIN_VALUE, long)
     }
 
     @Test
     fun `an explicit empty initial value is an empty string`() {
-        val result = buildEmptyInitial {}
-        assertEquals("", result.text)
-        assertEquals("", result.nullable)
+        val (text, nullable) = buildEmptyInitial {}
+        assertEquals("", text)
+        assertEquals("", nullable)
     }
 
     @Test

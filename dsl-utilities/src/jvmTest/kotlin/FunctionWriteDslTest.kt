@@ -15,13 +15,13 @@ class FunctionWriteDslTest {
         builder.addItem("second")
         builder.setHeader("new")
 
-        val result = builder.build()
-        assertEquals("vertical", result.orientation)
-        assertEquals(listOf("first", "second"), result.items)
-        assertEquals("new", result.header)
+        val (orientation, header, items) = builder.build()
+        assertEquals("vertical", orientation)
+        assertEquals(listOf("first", "second"), items)
+        assertEquals("new", header)
 
         builder.addItem("third")
-        assertEquals(listOf("first", "second"), result.items)
+        assertEquals(listOf("first", "second"), items)
     }
 
     @Test
@@ -38,9 +38,9 @@ class FunctionWriteDslTest {
         builder.append(entry)
         builder.setValue("stored")
 
-        val result = builder.build()
-        assertEquals(listOf(entry), result.items)
-        assertEquals("stored", result.value)
+        val (value, items) = builder.build()
+        assertEquals(listOf(entry), items)
+        assertEquals("stored", value)
         assertEquals(listOf("first"), entry)
     }
 

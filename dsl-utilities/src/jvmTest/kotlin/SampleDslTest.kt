@@ -8,20 +8,35 @@ import kotlin.test.assertNull
 class SampleDslTest {
     @Test
     fun `initial values are applied`() {
-        val sample = buildSample(name = "required", title = "title")
+        (
+            val intToString,
+            val genericBaseToString,
+            val reorderedToString,
+            val evenIntToString,
+            val nickname,
+            val prepared,
+            val numbers) =
+            buildSample(name = "required", title = "title")
 
-        assertEquals("1", sample.intToString)
-        assertEquals("2", sample.genericBaseToString)
-        assertEquals("3", sample.reorderedToString)
-        assertEquals("2", sample.evenIntToString)
-        assertNull(sample.nickname)
-        assertEquals("DEFAULT", sample.prepared)
-        assertEquals(emptyList(), sample.numbers)
+        assertEquals("1", intToString)
+        assertEquals("2", genericBaseToString)
+        assertEquals("3", reorderedToString)
+        assertEquals("2", evenIntToString)
+        assertNull(nickname)
+        assertEquals("DEFAULT", prepared)
+        assertEquals(emptyList(), numbers)
     }
 
     @Test
     fun `legal settings are stored`() {
-        val sample =
+        (
+            val intToString,
+            val genericBaseToString,
+            val reorderedToString,
+            val evenIntToString,
+            val nickname,
+            val prepared,
+            val numbers) =
             buildSample(name = "required", title = "title") {
                 intToString = "10"
                 genericBaseToString = "20"
@@ -33,13 +48,13 @@ class SampleDslTest {
                 numbers.add(4)
             }
 
-        assertEquals("10", sample.intToString)
-        assertEquals("20", sample.genericBaseToString)
-        assertEquals("30", sample.reorderedToString)
-        assertEquals("4", sample.evenIntToString)
-        assertEquals("nick", sample.nickname)
-        assertEquals("PREPARED", sample.prepared)
-        assertEquals(listOf(2, 4), sample.numbers)
+        assertEquals("10", intToString)
+        assertEquals("20", genericBaseToString)
+        assertEquals("30", reorderedToString)
+        assertEquals("4", evenIntToString)
+        assertEquals("nick", nickname)
+        assertEquals("PREPARED", prepared)
+        assertEquals(listOf(2, 4), numbers)
     }
 
     @Test
@@ -94,7 +109,7 @@ class SampleDslTest {
         val builder = InheritingDslBuilder(extra = 3)
         assertEquals(7, builder.defaulted)
 
-        val inheriting =
+        (val extra, val listStored, val base) =
             builder
                 .apply {
                     base = "changed"
@@ -102,20 +117,20 @@ class SampleDslTest {
                 }
                 .build()
 
-        assertEquals(3, inheriting.extra)
-        assertEquals("changed", inheriting.base)
-        assertEquals("item", inheriting.listStored)
+        assertEquals(3, extra)
+        assertEquals("changed", base)
+        assertEquals("item", listStored)
     }
 
     @Test
     fun `inherited generic members take the type arguments`() {
-        val generic =
+        val (value, label) =
             buildGenericInheriting(value = 5) {
                 label = "labeled"
             }
 
-        assertEquals(5, generic.value)
-        assertEquals("labeled", generic.label)
+        assertEquals(5, value)
+        assertEquals("labeled", label)
     }
 
     @Test

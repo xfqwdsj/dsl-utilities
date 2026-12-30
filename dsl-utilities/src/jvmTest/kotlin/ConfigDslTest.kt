@@ -7,25 +7,26 @@ import kotlin.test.assertNull
 class ConfigDslTest {
     @Test
     fun `initial values are applied and lists are empty`() {
-        val config = buildConfig()
+        val (port, host, tags) = buildConfig()
 
-        assertEquals(8080, config.port)
-        assertNull(config.host)
-        assertEquals(emptyList(), config.tags)
+        assertEquals(8080, port)
+        assertNull(host)
+        assertEquals(emptyList(), tags)
     }
 
     @Test
     fun `settings are stored`() {
-        val config = buildConfig {
-            port = 443
-            host = "localhost"
-            tags.add("kotlin")
-            tags = mutableListOf("dsl")
-        }
+        val (port, host, tags) =
+            buildConfig {
+                port = 443
+                host = "localhost"
+                tags.add("kotlin")
+                tags = mutableListOf("dsl")
+            }
 
-        assertEquals(443, config.port)
-        assertEquals("localhost", config.host)
-        assertEquals(listOf("dsl"), config.tags)
+        assertEquals(443, port)
+        assertEquals("localhost", host)
+        assertEquals(listOf("dsl"), tags)
     }
 
     @Test

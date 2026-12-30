@@ -85,31 +85,32 @@ class AdvancedDslTest {
         val builder = RequiredStateNameCollisionDslBuilder()
         assertFailsWith<IllegalStateException> { builder.build() }
         builder.value = "assigned"
-        val result = builder.build()
-        assertEquals("assigned", result.value)
-        assertEquals(false, result.valueFieldIsSet)
+        val (value, valueFieldIsSet) = builder.build()
+        assertEquals("assigned", value)
+        assertEquals(false, valueFieldIsSet)
     }
 
     @Test
     fun hookRunsBeforeRequiredChecksAndSnapshot() {
         val before = CompleteRequiredValues.calls
-        val result = buildHookedValues()
+        val (title, count) = buildHookedValues()
         assertEquals(before + 1, CompleteRequiredValues.calls)
-        assertEquals("from hook", result.title)
-        assertEquals(2, result.count)
+        assertEquals("from hook", title)
+        assertEquals(2, count)
     }
 
     @Test
     fun namedListsIsolateChildrenAndAppendAcrossBlocks() {
-        val result = buildTwoLists {
-            intensity {
-                sharedLeaf { value = 1 }
-                append(2)
+        val (intensities, sharpnesses) =
+            buildTwoLists {
+                intensity {
+                    sharedLeaf { value = 1 }
+                    append(2)
+                }
+                sharpness { sharedLeaf { value = 3 } }
+                intensity { sharedLeaf { value = 4 } }
             }
-            sharpness { sharedLeaf { value = 3 } }
-            intensity { sharedLeaf { value = 4 } }
-        }
-        assertEquals(listOf(1, 2, 4), result.intensities.map { it.value })
-        assertEquals(listOf(3), result.sharpnesses.map { it.value })
+        assertEquals(listOf(1, 2, 4), intensities.map { it.value })
+        assertEquals(listOf(3), sharpnesses.map { it.value })
     }
 }

@@ -25,14 +25,14 @@ class CompositionDslTest {
 
         val events = pattern.events.events
         assertEquals(5, events.size)
-        val transient = events[0] as TransientEvent
-        assertEquals(0.8f, transient.intensity)
-        assertEquals(1f, transient.sharpness)
+        val (intensity, sharpness) = events[0] as TransientEvent
+        assertEquals(0.8f, intensity)
+        assertEquals(1f, sharpness)
         assertTrue(events[1] is TransientEvent)
         assertEquals(100, (events[2] as ContinuousEvent).duration)
-        val timed = events[3] as TimedEvent
-        assertEquals(20, timed.at)
-        assertEquals("low", timed.label)
+        val (at, label) = events[3] as TimedEvent
+        assertEquals(20, at)
+        assertEquals("low", label)
         assertEquals("pattern", pattern.events.title)
     }
 
@@ -99,12 +99,13 @@ class CompositionDslTest {
 
     @Test
     fun `generateFunction false leaves the entry point to the library`() {
-        val gradient = GradientFactory.gradient {
-            from = 10
-            to = 20
-        }
+        val (from, to) =
+            GradientFactory.gradient {
+                from = 10
+                to = 20
+            }
 
-        assertEquals(10, gradient.from)
-        assertEquals(20, gradient.to)
+        assertEquals(10, from)
+        assertEquals(20, to)
     }
 }
