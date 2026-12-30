@@ -4,6 +4,7 @@ import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.ContextParameter
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.TypeName
 
@@ -40,6 +41,7 @@ internal class ValueProperty(
     val required: Boolean,
     val setterName: String? = null,
     val setterParameterName: String? = null,
+    val contextParameters: List<ContextParameter> = emptyList(),
 ) {
     var fieldName: String = "${name}Field"
     lateinit var isSetFieldName: String
@@ -58,6 +60,7 @@ internal class ListProperty(
     val scopeName: String,
     val appendName: String? = null,
     val appendParameterName: String? = null,
+    val contextParameters: List<ContextParameter> = emptyList(),
 ) {
     var fieldName: String = "${name}Field"
     var scopeTypeName: ClassName? = null
@@ -104,6 +107,7 @@ internal class ChildScope(
     val blockName: String,
     val blockTypeName: TypeName,
     val child: ChildSpec,
+    val contextParameters: List<ContextParameter> = emptyList(),
 ) {
     var fieldName: String = "${name}Field"
 }

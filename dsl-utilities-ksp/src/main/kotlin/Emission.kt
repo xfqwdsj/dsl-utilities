@@ -3,6 +3,7 @@ package top.ltfan.dslutilities.ksp
 import com.squareup.kotlinpoet.BOOLEAN
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.ExperimentalKotlinPoetApi
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.LambdaTypeName
@@ -20,6 +21,7 @@ import com.squareup.kotlinpoet.joinToCode
  * mutable members are stored in private fields, and the spec members are overridden with the
  * validation and mapping logic wired inline into the accessors.
  */
+@OptIn(ExperimentalKotlinPoetApi::class)
 internal fun builderType(
     specTypeName: ClassName,
     builderTypeName: ClassName,
@@ -125,6 +127,7 @@ internal fun builderType(
             val parameterName = requireNotNull(property.setterParameterName)
             builder.addFunction(
                 FunSpec.builder(property.setterName)
+                    .contextParameters(property.contextParameters)
                     .addModifiers(KModifier.OVERRIDE)
                     .addParameter(parameterName, property.typeName)
                     .addStatement("%N = %N", property.nameField(), parameterName)
@@ -234,6 +237,7 @@ internal fun builderType(
             val parameterName = requireNotNull(property.appendParameterName)
             builder.addFunction(
                 FunSpec.builder(property.appendName)
+                    .contextParameters(property.contextParameters)
                     .addModifiers(KModifier.OVERRIDE)
                     .addParameter(parameterName, property.elementTypeName)
                     .addStatement("%N.add(%N)", property.nameField(), parameterName)
@@ -281,10 +285,12 @@ internal fun builderType(
                 ParameterSpec.builder(property.blockName, property.blockTypeName).build()
         val arguments = requiredArguments(property.child.required)
         val scope = context.scope()
+        property.contextParameters.forEach { scope.register(it.name) }
         parameters.forEach { scope.register(it.name) }
         val childBuilderName = scope.newName(CHILD_BUILDER_LOCAL)
         builder.addFunction(
             FunSpec.builder(property.name)
+                .contextParameters(property.contextParameters)
                 .addModifiers(KModifier.OVERRIDE)
                 .addParameters(parameters)
                 .addStatement(

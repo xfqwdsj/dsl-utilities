@@ -33,8 +33,6 @@ internal fun DslProcessor.childScope(
         checker.report(function, "@DslChild function $name must not declare type parameters.")
         return null
     }
-    // DslProcessor leaves KSP context parameters disabled. The generated override therefore
-    // supports child functions with ordinary value parameters only.
     val functionReturnType =
         function.returnType?.resolve()?.let {
             checker.expandAliases(checker.substituteType(it, environment))
@@ -252,7 +250,8 @@ internal fun DslProcessor.childScope(
         val declarationParameterType = parameter.type.resolve()
         val parameterType = checker.substituteType(declarationParameterType, environment)
         val parameterTypeName =
-            checker.renderTypeName(function, parameterType, declarationParameterType) ?: return null
+            checker.renderTypeName(parameter, parameterType, declarationParameterType)
+                ?: return null
         if (parameterName != required.name || !required.type.isAssignableFrom(parameterType)) {
             checker.report(
                 function,
@@ -264,11 +263,18 @@ internal fun DslProcessor.childScope(
     }
     val blockTypeName =
         checker.renderTypeName(
-            function,
+            blockParameter,
             checker.substituteType(declaredBlockType, environment),
             declaredBlockType,
         ) ?: return null
-    return ChildScope(name, scopeParameters, blockName, blockTypeName, child)
+    return ChildScope(
+        name,
+        scopeParameters,
+        blockName,
+        blockTypeName,
+        child,
+        checker.contextParameters(function, environment) ?: return null,
+    )
 }
 
 /**

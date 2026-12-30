@@ -4,17 +4,14 @@ import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.KSTypeParameter
+import com.google.devtools.ksp.symbol.KSTypeReference
 
 /**
  * Resolves type aliases in [type] down to the underlying classifier, applying the alias's type
  * arguments and preserving nullability, so classification and assignment see the real declaration
  * rather than the alias.
  */
-internal fun Checker.expandAliases(type: KSType): KSType {
-    val chain = aliasChain(type)
-    val result = if (chain.keepsAlias) type else chain.resolved
-    return if (chain.nullable) result.makeNullable() else result
-}
+internal fun Checker.expandAliases(type: KSType): KSType = aliasChain(type).expanded(type)
 
 /**
  * The single walk over the alias chain of a type: the raw alias targets from the outermost alias
@@ -24,13 +21,20 @@ internal fun Checker.expandAliases(type: KSType): KSType {
  */
 internal class AliasChain(
     val links: List<KSType>,
+    val targetReference: KSTypeReference?,
     val resolved: KSType,
     val keepsAlias: Boolean,
     val nullable: Boolean,
-)
+) {
+    fun expanded(original: KSType): KSType {
+        val result = if (keepsAlias) original else resolved
+        return if (nullable) result.makeNullable() else result
+    }
+}
 
 internal fun Checker.aliasChain(type: KSType): AliasChain {
     val links = mutableListOf<KSType>()
+    var targetReference: KSTypeReference? = null
     var current = type
     val visited = mutableSetOf<String>()
     val unboundParameters = mutableSetOf<KSTypeParameter>()
@@ -53,13 +57,14 @@ internal fun Checker.aliasChain(type: KSType): AliasChain {
                     argument.type?.resolve()?.let { parameter to it }
                 }
                 .toMap()
-        val target = alias.type.resolve()
+        targetReference = alias.type
+        val target = targetReference.resolve()
         links += target
         current = substituteType(target, environment)
     }
     val keepsAlias = unboundParameters.isNotEmpty() && containsParameter(current, unboundParameters)
     val nullable = type.isMarkedNullable || links.any { it.isMarkedNullable }
-    return AliasChain(links, current, keepsAlias, nullable)
+    return AliasChain(links, targetReference, current, keepsAlias, nullable)
 }
 
 /** Returns `true` when [type] mentions one of the type parameters in [parameters]. */

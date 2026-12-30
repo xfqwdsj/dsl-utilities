@@ -7,8 +7,21 @@ import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.google.devtools.ksp.symbol.Modifier
 import com.google.devtools.ksp.symbol.Variance
 import com.squareup.kotlinpoet.CodeBlock
+import com.squareup.kotlinpoet.ContextParameter
 import com.squareup.kotlinpoet.MUTABLE_LIST
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+
+/** Context parameters constrain calls to the override and stay outside the result model. */
+internal fun Checker.contextParameters(
+    function: KSFunctionDeclaration,
+    environment: Map<KSTypeParameter, KSType>,
+): List<ContextParameter>? =
+    function.contextParameters.map { parameter ->
+        val declared = parameter.type.resolve()
+        val type = substituteType(declared, environment)
+        val rendered = renderTypeName(parameter.type, type, declared) ?: return null
+        ContextParameter(parameter.name?.asString() ?: "_", rendered)
+    }
 
 /** Resolves the single value accepted by a generated DSL write function. */
 private fun writeParameter(
@@ -138,6 +151,7 @@ internal fun valueFunction(
         required = false,
         setterName = function.simpleName.asString(),
         setterParameterName = parameterName,
+        contextParameters = checker.contextParameters(function, environment) ?: return null,
     )
 }
 
@@ -196,5 +210,6 @@ internal fun listFunction(
         scopeName = "",
         appendName = function.simpleName.asString(),
         appendParameterName = parameterName,
+        contextParameters = checker.contextParameters(function, environment) ?: return null,
     )
 }

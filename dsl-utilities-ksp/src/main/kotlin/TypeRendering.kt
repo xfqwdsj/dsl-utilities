@@ -1,15 +1,19 @@
 package top.ltfan.dslutilities.ksp
 
 import com.google.devtools.ksp.symbol.KSAnnotation
+import com.google.devtools.ksp.symbol.KSCallableReference
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSNode
+import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeAlias
 import com.google.devtools.ksp.symbol.KSTypeParameter
+import com.google.devtools.ksp.symbol.KSTypeReference
+import com.google.devtools.ksp.symbol.KSValueParameter
 import com.google.devtools.ksp.symbol.Variance
-import com.squareup.kotlinpoet.ANY
+import com.squareup.kotlinpoet.ExperimentalKotlinPoetApi
 import com.squareup.kotlinpoet.LIST
 import com.squareup.kotlinpoet.LambdaTypeName
 import com.squareup.kotlinpoet.ParameterSpec
@@ -17,7 +21,6 @@ import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 import com.squareup.kotlinpoet.STAR
 import com.squareup.kotlinpoet.TypeName
-import com.squareup.kotlinpoet.UNIT
 import com.squareup.kotlinpoet.WildcardTypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
@@ -37,13 +40,18 @@ internal fun Checker.immutableListType(elementType: KSType): KSType? {
 }
 
 /**
- * Returns an overload key of the function name, its extension receiver and its parameter types,
- * after applying the declaring type's generic environment.
+ * Returns an overload key of the function name, its context inputs, extension receiver and value
+ * types, after applying the declaring type's generic environment.
  */
 internal fun Checker.functionSignature(
     function: KSFunctionDeclaration,
     environment: Map<KSTypeParameter, KSType>,
 ): String {
+    val contexts =
+        function.contextParameters.joinToString(",") { parameter ->
+            val type = substituteType(parameter.type.resolve(), environment)
+            typeNameOrNull(type)?.toString() ?: type.toString()
+        }
     val parameters =
         function.parameters.joinToString(",") { parameter ->
             val type = substituteType(parameter.type.resolve(), environment)
@@ -56,7 +64,7 @@ internal fun Checker.functionSignature(
                 typeNameOrNull(type)?.toString() ?: type.toString()
             }
             .orEmpty()
-    return "${function.simpleName.asString()}($receiver|$parameters)"
+    return "${function.simpleName.asString()}($contexts|$receiver|$parameters)"
 }
 
 /**
@@ -75,8 +83,16 @@ internal fun Checker.renderTypeName(
     symbol: KSNode,
     type: KSType,
     annotationsFrom: KSType?,
+    source: KSTypeReference? =
+        when (symbol) {
+            is KSPropertyDeclaration -> symbol.type
+            is KSValueParameter -> symbol.type
+            is KSTypeReference -> symbol
+            else -> null
+        },
 ): TypeName? {
-    val resolved = expandAliases(type)
+    val chain = aliasChain(type)
+    val resolved = chain.expanded(type)
     if (resolved.isError) {
         reportUnresolved(symbol, "The type of ${symbolDescription(symbol)} is not resolvable yet.")
         return null
@@ -150,7 +166,7 @@ internal fun Checker.renderTypeName(
                 // already; repeating the marker makes the generated file
                 // warn about redundant nullability.
                 val rendered =
-                    classifierTypeName(symbol, aliasUsage, aliasUsage, null) ?: return null
+                    classifierTypeName(symbol, aliasUsage, aliasUsage, null, source) ?: return null
                 val renderedAlias =
                     if (aliasTargetsNullable(type)) {
                         rendered.copy(nullable = false)
@@ -161,11 +177,24 @@ internal fun Checker.renderTypeName(
             }
 
             else -> {
+                val targetSource = chain.targetReference ?: source
                 val rendered =
                     if (isFunction) {
-                        lambdaTypeName(symbol, resolved, shape, annotationsFrom) ?: return null
+                        lambdaTypeName(
+                            symbol,
+                            resolved,
+                            shape,
+                            annotationsFrom,
+                            targetSource,
+                        ) ?: return null
                     } else {
-                        classifierTypeName(symbol, resolved, shape, annotationsFrom) ?: return null
+                        classifierTypeName(
+                            symbol,
+                            resolved,
+                            shape,
+                            annotationsFrom,
+                            targetSource,
+                        ) ?: return null
                     }
                 rendered.annotated(annotationSources, ignoreExtensionMarker = isFunction)
             }
@@ -186,6 +215,7 @@ internal fun Checker.classifierTypeName(
     type: KSType,
     shape: KSType,
     annotationsFrom: KSType?,
+    source: KSTypeReference?,
 ): TypeName? {
     val declared = type.toTypeName()
     val parameterized = declared as? ParameterizedTypeName ?: return declared
@@ -194,8 +224,12 @@ internal fun Checker.classifierTypeName(
         type.arguments.mapIndexed { index, argument ->
             val reference = argument.type ?: return@mapIndexed STAR
             val argumentName =
-                renderTypeName(symbol, reference.resolve(), carried.getOrNull(index))
-                    ?: return@mapIndexed STAR
+                renderTypeName(
+                    symbol,
+                    reference.resolve(),
+                    carried.getOrNull(index),
+                    source?.element?.typeArguments?.getOrNull(index)?.type ?: reference,
+                ) ?: return@mapIndexed STAR
             when (argument.variance) {
                 Variance.COVARIANT -> WildcardTypeName.producerOf(argumentName)
                 Variance.CONTRAVARIANT -> WildcardTypeName.consumerOf(argumentName)
@@ -333,28 +367,42 @@ internal fun Checker.isVisible(declaration: KSDeclaration): Boolean {
 }
 
 /**
- * Renders a function type as a lambda so that the suspend modifier, the extension receiver and the
- * nullability survive rendering; a parameter keeps the name carried by the compiler's
- * `ParameterName` marker when substitution preserves it, and stays unnamed otherwise. [shape] is
- * the alias-resolved type that carries the receiver and suspend markers dropped by substitution.
+ * Renders a function type with its context inputs, suspend modifier, receiver and nullability; a
+ * parameter keeps the name carried by the compiler's `ParameterName` marker when substitution
+ * preserves it, and stays unnamed otherwise. [shape] is the alias-resolved type that carries the
+ * receiver and suspend markers dropped by substitution.
  */
+@OptIn(ExperimentalKotlinPoetApi::class)
 internal fun Checker.lambdaTypeName(
     symbol: KSNode,
     type: KSType,
     shape: KSType,
     annotationsFrom: KSType?,
+    source: KSTypeReference?,
 ): TypeName? {
     val arguments = type.arguments
     val carried = carriedArguments(annotationsFrom, type).ifEmpty { carriedArguments(shape, type) }
     val isExtension = shape.annotations.any { it.isMarker(EXTENSION_FUNCTION_TYPE) }
-    val receiver =
-        if (isExtension) {
-            arguments.firstOrNull()?.type?.resolve()?.let {
-                renderTypeName(symbol, it, carried.getOrNull(0))
-            }
-        } else {
-            null
-        }
+    // KSP flattens context inputs before the extension receiver and value parameters.
+    // The source reference still lists just the declared value parameters.
+    val callable = source?.element as? KSCallableReference
+    val receiverCount = if (isExtension) 1 else 0
+    val contextCount =
+        if (callable == null) 0
+        else arguments.size - callable.functionParameters.size - receiverCount - 1
+    val valueStart = contextCount + receiverCount
+    fun renderArgument(index: Int): TypeName? {
+        val reference = arguments[index].type ?: return null
+        val declared = callable?.typeArguments?.getOrNull(index)?.type
+        return renderTypeName(
+            symbol,
+            reference.resolve(),
+            carried.getOrNull(index),
+            declared ?: reference,
+        )
+    }
+    val contexts = List(contextCount) { renderArgument(it) ?: return null }
+    val receiver = if (isExtension) renderArgument(contextCount) ?: return null else null
     if (receiver is LambdaTypeName && !receiver.isAnnotated && !receiver.isNullable) {
         // KotlinPoet only parenthesizes an annotated or nullable
         // lambda receiver.
@@ -364,15 +412,11 @@ internal fun Checker.lambdaTypeName(
         )
         return null
     }
-    val valueStart = if (isExtension) 1 else 0
-    val valueArguments = if (isExtension) arguments.drop(1) else arguments
+    val valueArguments = arguments.drop(valueStart)
     val parameters =
         valueArguments.dropLast(1).mapIndexed { index, argument ->
             val argumentType = argument.type?.resolve()
-            val typeName =
-                argumentType?.let {
-                    renderTypeName(symbol, it, carried.getOrNull(valueStart + index))
-                } ?: ANY.copy(nullable = true)
+            val typeName = renderArgument(valueStart + index) ?: return null
             val name =
                 argumentType
                     ?.annotations
@@ -383,11 +427,13 @@ internal fun Checker.lambdaTypeName(
             if (name == null) ParameterSpec.unnamed(typeName)
             else ParameterSpec.builder(name, typeName).build()
         }
-    val returnType =
-        valueArguments.lastOrNull()?.type?.resolve()?.let {
-            renderTypeName(symbol, it, carried.getOrNull(arguments.lastIndex))
-        } ?: UNIT
-    return LambdaTypeName.get(receiver = receiver, parameters = parameters, returnType = returnType)
+    val returnType = renderArgument(arguments.lastIndex) ?: return null
+    return LambdaTypeName.get(
+            receiver = receiver,
+            parameters = parameters,
+            returnType = returnType,
+            contextParameters = contexts,
+        )
         .copy(nullable = type.isMarkedNullable, suspending = shape.isSuspendFunctionType)
 }
 

@@ -15,6 +15,9 @@ import kotlin.reflect.KClass
  *   A nullable [DslValue] property is optional and defaults to `null`; a non-nullable [DslValue]
  *   property defaults to the [DslValue.initial] constant or a fresh value from [DslValue.provider],
  *   and a [DslList] property starts empty.
+ * - Functions annotated with [DslValue], [DslList] or [DslChild] may declare context parameters.
+ *   The generated override requires the same context at the call site. Stored properties must be
+ *   readable when the builder takes its snapshot outside that context.
  * - Validation expressions are emitted inline into the generated accessors and into the generated
  *   `build` function, with property names as compile-time string constants.
  * - The generated result class exposes read-only properties, so the built value is locked against

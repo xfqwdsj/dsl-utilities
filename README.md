@@ -122,6 +122,31 @@ Value hooks implement `DslValueHook<T>`. List hooks implement `DslListHook<T>`;
 the generated builder wraps a hooked list so direct `add` and indexed
 assignments also invoke `beforeSet`.
 
+### Context parameters
+
+A DSL function annotated with `@DslValue`, `@DslList`, or `@DslChild` can require context
+parameters. Supply the context when calling the function. Only the ordinary arguments and
+child results contribute to the built value.
+
+```kotlin
+class Editor
+
+@DslBuilder
+interface DocumentDsl {
+    @DslList(resultName = "lines")
+    context(_: Editor)
+    fun append(line: String)
+}
+
+val document = buildDocument {
+    context(Editor()) { append("First line") }
+}
+```
+
+Declare context requirements on functions. The builder reads stored properties when
+`build()` runs, after the calling context may have ended. A stored callback can itself
+have a context function type, such as `context(Editor) (String) -> Unit`.
+
 ## Composition
 
 Nested scopes and lists of children are declared in the spec, and the

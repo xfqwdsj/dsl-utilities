@@ -138,6 +138,13 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
             }
             continue
         }
+        if (property.contextParameters.isNotEmpty()) {
+            checker.report(
+                property,
+                "Property $name requires context parameters. Declare a DSL function instead.",
+            )
+            continue
+        }
         if (property.extensionReceiver != null) {
             checker.report(property, "Property $name must not declare an extension receiver.")
             continue
@@ -201,6 +208,7 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         if (
             function.simpleName.asString() == BUILD_FUNCTION &&
                 function.parameters.isEmpty() &&
+                function.contextParameters.isEmpty() &&
                 function.extensionReceiver == null
         ) {
             checker.report(
@@ -345,7 +353,7 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
             val property = member.declaration
             if (property.getVisibility() == Visibility.PRIVATE) continue
             val name = property.simpleName.asString()
-            if (property.extensionReceiver != null) {
+            if (property.extensionReceiver != null || property.contextParameters.isNotEmpty()) {
                 if (hierarchy.isAbstract(property)) {
                     checker.report(
                         spec,
@@ -397,7 +405,7 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         for (member in hierarchy.allFunctions(supertypeDeclaration)) {
             val function = member.declaration
             if (function.getVisibility() == Visibility.PRIVATE) continue
-            if (function.extensionReceiver != null) {
+            if (function.extensionReceiver != null || function.contextParameters.isNotEmpty()) {
                 if (function.isAbstract) {
                     checker.report(
                         spec,
@@ -512,11 +520,14 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         for (child in property.children) context.register(child.functionName)
     }
     for (property in valueProperties) {
+        property.contextParameters.forEach { context.register(it.name) }
         property.setterParameterName?.let(context::register)
     }
     for (property in listProperties) {
+        property.contextParameters.forEach { context.register(it.name) }
         property.appendParameterName?.let(context::register)
     }
+    for (scope in childScopes) scope.contextParameters.forEach { context.register(it.name) }
     for (property in valueProperties) {
         property.fieldName = context.fileName("${property.name}Field")
         if (property.required)

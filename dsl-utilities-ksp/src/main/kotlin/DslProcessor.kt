@@ -22,7 +22,10 @@ class DslProcessor(
     internal val codeGenerator: CodeGenerator,
     internal val logger: KSPLogger,
 ) : SymbolProcessor {
-    override val apiFeatures = buildApiFeatures { enableBackingFields = true }
+    override val apiFeatures = buildApiFeatures {
+        enableBackingFields = true
+        enableContextParameters = true
+    }
 
     internal val generatedTypeOwners = mutableMapOf<String, String>()
 

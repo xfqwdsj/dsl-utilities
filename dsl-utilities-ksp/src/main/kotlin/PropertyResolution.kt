@@ -224,7 +224,12 @@ internal fun DslProcessor.listProperty(
     val declarationElementType =
         checker.expandAliases(declarationType).arguments.getOrNull(0)?.type?.resolve()
     val elementTypeName =
-        checker.renderTypeName(property, elementType, declarationElementType) ?: return null
+        checker.renderTypeName(
+            property,
+            elementType,
+            declarationElementType,
+            property.type.element?.typeArguments?.singleOrNull()?.type ?: argument.type,
+        ) ?: return null
     val listTypeName = checker.renderTypeName(property, type, declarationType) ?: return null
     val resolvedElementType = checker.expandAliases(elementType)
     val validator =

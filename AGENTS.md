@@ -79,6 +79,9 @@ test counts — belong in the code, and this file points to the source instead o
 - KotlinPoet's `KSType.toTypeName()` includes resolved type-use annotations. Replace them with the filtered merge
   from `Checker` to preserve repeatable annotations without duplicating annotations shared by several sources.
   KotlinPoet's `toAnnotationSpec()` renders unpaired surrogates as `?` in generated files.
+- KSP exposes context parameters on declarations through the processor's shared `apiFeatures`. For function
+  types, keep the source `KSCallableReference` alongside resolved arguments so context inputs stay distinct
+  from the extension receiver and ordinary parameters.
 - Anything a DSL member could shadow must be referenced through `FileContext.member`/`expression` so it receives an
   import alias; raw identifiers in generated expressions can be captured.
 - KSP: `containingFile == null` marks declarations compiled from a dependency (`internal` there is inaccessible);
