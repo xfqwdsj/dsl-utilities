@@ -10,16 +10,16 @@ import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.TypeName
-import com.squareup.kotlinpoet.annotated
 import com.squareup.kotlinpoet.ksp.toAnnotationSpec
 
 /**
  * Collects compile-time diagnostics and prepares KSP types for the generated code. Diagnostics are
  * buffered: the caller reports them at the end of generation, or defers the spec to a later round
- * when every diagnostic was an unresolved type. Type rendering is delegated to KotlinPoet, so
- * nullability, arguments, annotations and function types follow the library's handling instead of
- * hand-written string building. [generatedPackage] is the package of the file under generation,
- * which decides whether package-scoped declarations (Java package-private) are accessible.
+ * when every diagnostic was an unresolved type. KotlinPoet renders the types and includes resolved
+ * type-use annotations. The processor merges these with annotations from alias targets and
+ * declaration sites, then replaces the annotations on each rendered type. [generatedPackage] is the
+ * package of the file under generation, which decides whether package-scoped declarations (Java
+ * package-private) are accessible.
  */
 internal class Checker(
     internal val resolver: Resolver,
@@ -109,7 +109,8 @@ internal class Checker(
             type.annotations.mapNotNull { it.toRenderableSpec(ignoreExtensionMarker) }.toList()
         }
         val merged = mergeAnnotations(sources)
-        return if (merged.isEmpty()) this else annotated(merged)
+        // KotlinPoet already includes resolved annotations, which are part of the merge.
+        return if (annotations == merged) this else copy(annotations = merged)
     }
 
     /**

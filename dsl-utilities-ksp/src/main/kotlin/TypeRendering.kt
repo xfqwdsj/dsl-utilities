@@ -180,10 +180,7 @@ internal fun Checker.renderTypeName(
 internal fun hasRenderableAnnotations(type: KSType): Boolean =
     type.annotations.any { !isIgnoredTypeAnnotation(it.annotationType.resolve().declaration) }
 
-/**
- * Renders a classifier type, keeping the type-use annotations of its arguments which KotlinPoet's
- * KSP bridge would otherwise drop.
- */
+/** Renders each classifier argument with the annotations carried through substitution. */
 internal fun Checker.classifierTypeName(
     symbol: KSNode,
     type: KSType,

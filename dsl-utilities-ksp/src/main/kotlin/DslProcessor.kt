@@ -1,5 +1,6 @@
 package top.ltfan.dslutilities.ksp
 
+import com.google.devtools.ksp.buildApiFeatures
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.processing.Resolver
@@ -21,6 +22,7 @@ class DslProcessor(
     internal val codeGenerator: CodeGenerator,
     internal val logger: KSPLogger,
 ) : SymbolProcessor {
+    override val apiFeatures = buildApiFeatures { enableBackingFields = true }
 
     internal val generatedTypeOwners = mutableMapOf<String, String>()
 
@@ -39,7 +41,7 @@ class DslProcessor(
             // KSP's validation covers unresolved declarations referenced from
             // the annotated symbol, including types produced by other
             // processors in a later round.
-            if (!symbol.validate(enableNewFeatures = true)) {
+            if (!symbol.validate(apiFeatures = apiFeatures)) {
                 deferred += symbol
                 continue
             }

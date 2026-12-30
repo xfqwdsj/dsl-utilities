@@ -254,8 +254,8 @@ processor to the consuming module; the generated builders, results, and
 
 ## Modules
 
-- `dsl-utilities` — the annotations, providers, hooks, validators, and mappers, with
-  support for all Kotlin multiplatform targets.
+- `dsl-utilities` — the annotations, providers, hooks, validators, and mappers.
+  See the [module build script](dsl-utilities/build.gradle.kts) for supported targets.
 - `dsl-utilities-ksp` — the KSP processor generating the builders.
 
 ## License
