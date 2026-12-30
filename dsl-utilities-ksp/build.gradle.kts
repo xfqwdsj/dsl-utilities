@@ -26,6 +26,10 @@ java {
 }
 
 kotlin {
+    jvmToolchain {
+        languageVersion.set(JavaLanguageVersion.of(25))
+        vendor.set(JvmVendorSpec.ADOPTIUM)
+    }
     // The only intended public surface is the KSP service-loader entry point,
     // which consumers use as a binary dependency through KSP; explicit API
     // mode would not add any guarantee, so it is deliberately not applied.

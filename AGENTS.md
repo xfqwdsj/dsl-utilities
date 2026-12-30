@@ -16,9 +16,9 @@ test counts — belong in the code, and this file points to the source instead o
   Pipeline: `DslProcessor.process` → `Generation.generate` phases (spec members → child scopes → result-supertype
   validation → name reservation → `FileContext` allocation → emission). `Checker` holds per-spec buffered diagnostics,
   `FileContext` holds per-file name allocation and import aliasing, `DslProcessor` holds cross-round registries.
-- Tests and fixtures live in `dsl-utilities/src/jvmTest/kotlin`; KSP runs as `kspJvmTest`, the generated sources under
-  its `build/generated/ksp` tree are asserted as text by some tests, and those tests resolve the path relative to the
-  repository root.
+- Tests and fixtures live in `dsl-utilities/src/jvmTest/kotlin`. The `kspJvmTest` configuration supplies the processor
+  to `:dsl-utilities:kspTestKotlinJvm`. Some tests read generated sources from `build/generated/ksp` relative to the
+  `dsl-utilities` module directory.
 
 ## Commands
 
@@ -26,8 +26,10 @@ test counts — belong in the code, and this file points to the source instead o
 - Trustworthy verification (Gradle caching and the configuration cache can hide failures):
   `./gradlew :dsl-utilities-ksp:compileKotlin :dsl-utilities-ksp:jar :dsl-utilities:jvmTest --no-build-cache --rerun-tasks`
 - One test: `./gradlew :dsl-utilities:jvmTest --tests "*AliasHandlingTest"`
-- CI (macOS, current JDK): `kotlinNodeJsSetup kotlinWasmNodeJsSetup kotlinNpmInstall kotlinWasmNpmInstall` followed by
-  `./gradlew allTests --continue`; releases publish with `publishToMavenCentral`.
+- Run `./gradlew :verify :verifyTargets :verifyApple` on macOS for build changes. CI runs `:verifyTargets` on Ubuntu,
+  `:verifyApple` on macOS and `:verifyWindows` on Windows.
+- Use the root verification and publication tasks in [the development guide](docs/development.md). A published release
+  requires passing push CI for its exact commit. Both modules publish to GitHub Packages before Maven Central.
 - The processor module pins its Java and Kotlin targets to the same value; without that pin, a cold build on a newer JDK
   fails with an `Inconsistent JVM-target compatibility` error between `compileJava` and `compileKotlin`.
 
@@ -74,8 +76,9 @@ test counts — belong in the code, and this file points to the source instead o
   qualifier chain (`nestedClass`).
 - `%S` trims trailing newlines and drops unpaired surrogates through the generated file's encoding; use `literalString`
   for strings and `escapeCharLiteral` for chars.
-- Copied type-use annotations go through kotlinpoet-ksp's `toAnnotationSpec()`, which renders unpaired surrogates as
-  `?`.
+- KotlinPoet's `KSType.toTypeName()` includes resolved type-use annotations. Replace them with the filtered merge
+  from `Checker` to preserve repeatable annotations without duplicating annotations shared by several sources.
+  KotlinPoet's `toAnnotationSpec()` renders unpaired surrogates as `?` in generated files.
 - Anything a DSL member could shadow must be referenced through `FileContext.member`/`expression` so it receives an
   import alias; raw identifiers in generated expressions can be captured.
 - KSP: `containingFile == null` marks declarations compiled from a dependency (`internal` there is inaccessible);
