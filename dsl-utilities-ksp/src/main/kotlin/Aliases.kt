@@ -44,12 +44,12 @@ internal fun Checker.aliasChain(type: KSType): AliasChain {
         // callers can reject the unbound parameter.
         alias.typeParameters
             .zip(current.arguments)
-            .filter { (_, argument) -> argument.type == null }
-            .mapTo(unboundParameters) { (parameter, _) -> parameter }
+            .filter { [_, argument] -> argument.type == null }
+            .mapTo(unboundParameters) { [parameter] -> parameter }
         val environment =
             alias.typeParameters
                 .zip(current.arguments)
-                .mapNotNull { (parameter, argument) ->
+                .mapNotNull { [parameter, argument] ->
                     argument.type?.resolve()?.let { parameter to it }
                 }
                 .toMap()
@@ -104,7 +104,7 @@ internal fun Checker.hasAnnotatedAliasLink(type: KSType): Boolean {
         // effect and the type expands normally.
         val target = alias.type.resolve()
         val annotatedArgument =
-            type.arguments.withIndex().any { (index, argument) ->
+            type.arguments.withIndex().any { [index, argument] ->
                 val parameter = alias.typeParameters.getOrNull(index) ?: return@any false
                 val argumentType = argument.type?.resolve() ?: return@any false
                 hasRenderableAnnotations(argumentType) &&

@@ -175,7 +175,7 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
     val abstractFunctions = hierarchy.abstractFunctions(spec)
     val specMemberNames =
         specProperties.mapTo(mutableSetOf()) { it.declaration.simpleName.asString() }
-    for ((name, overloads) in abstractFunctions.groupBy { it.declaration.simpleName.asString() }) {
+    for ([name, overloads] in abstractFunctions.groupBy { it.declaration.simpleName.asString() }) {
         if (overloads.size > 1) {
             checker.report(
                 spec,
@@ -248,7 +248,7 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         listProperties.mapTo(this) { it.name }
         childScopes.mapTo(this) { it.name }
     }
-    for ((name, count) in resultNames.groupingBy { it }.eachCount()) {
+    for ([name, count] in resultNames.groupingBy { it }.eachCount()) {
         if (count > 1)
             checker.report(spec, "Result property $name is produced by multiple DSL members.")
     }
@@ -333,7 +333,7 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
     // property carries a generated result class, which existing declarations
     // cannot name, so that position stays out of constructor comparisons.
     val childScopeNames = childScopes.mapTo(mutableSetOf()) { it.name }
-    val constructorTypes = resultProperties.map { (name, _) ->
+    val constructorTypes = resultProperties.map { [name] ->
         if (name in childScopeNames) null else resolvedResultPropertyTypes[name]
     }
 
@@ -432,7 +432,7 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
                 name == "copy" &&
                     function.typeParameters.isEmpty() &&
                     parameters.size == resultProperties.size &&
-                    parameters.zip(resultProperties).all { (parameter, property) ->
+                    parameters.zip(resultProperties).all { [parameter, property] ->
                         property.first !in childScopesByName &&
                             resolvedResultPropertyTypes[property.first]?.let {
                                 checker.sameType(

@@ -108,7 +108,7 @@ internal fun valueFunction(
         )
         return null
     }
-    val (parameterName, type) =
+    val [parameterName, type] =
         writeParameter(function, environment, "@DslValue", checker) ?: return null
     val resolved = checker.expandAliases(type)
     if (!resolved.isMarkedNullable) {
@@ -161,7 +161,7 @@ internal fun listFunction(
         )
         return null
     }
-    val (parameterName, type) =
+    val [parameterName, type] =
         writeParameter(function, environment, "@DslList", checker) ?: return null
     val resolved = checker.expandAliases(type)
     val typeName =

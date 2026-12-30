@@ -93,7 +93,7 @@ internal class Hierarchy(
                     depth,
                 )
         }
-        return candidates.mapNotNull { (name, declarations) ->
+        return candidates.mapNotNull { [name, declarations] ->
             selectProperty(declaration, name, declarations)
         }
     }
@@ -184,11 +184,11 @@ internal class Hierarchy(
         pending += HierarchyEntry(declaration, initialEnvironment, 0)
         val visited = mutableSetOf<String>()
         while (pending.isNotEmpty()) {
-            val (current, environment, depth) = pending.removeFirst()
-            val name = current.qualifiedName?.asString() ?: continue
+            val (declaration, environment, depth) = pending.removeFirst()
+            val name = declaration.qualifiedName?.asString() ?: continue
             if (!visited.add(name)) continue
-            for (member in current.declarations) visit(member, environment, depth)
-            for (superType in current.superTypes) {
+            for (member in declaration.declarations) visit(member, environment, depth)
+            for (superType in declaration.superTypes) {
                 val resolved = checker.expandAliases(superType.resolve())
                 if (resolved.isError) {
                     checker.reportUnresolved(
@@ -211,7 +211,7 @@ internal class Hierarchy(
                 }
                 val nextEnvironment =
                     superDeclaration.typeParameters.zip(resolved.arguments).associate {
-                        (parameter, argument) ->
+                        [parameter, argument] ->
                         val argumentType = requireNotNull(argument.type).resolve()
                         parameter to checker.substituteType(argumentType, environment)
                     }

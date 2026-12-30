@@ -384,7 +384,7 @@ internal fun Checker.findSuperTypeArguments(
     pending += declaration to emptyMap()
     val visited = mutableSetOf<String>()
     while (pending.isNotEmpty()) {
-        val (current, environment) = pending.removeFirst()
+        val [current, environment] = pending.removeFirst()
         val currentName = current.qualifiedName?.asString() ?: continue
         if (!visited.add(currentName)) continue
         for (superType in current.superTypes) {
@@ -406,7 +406,7 @@ internal fun Checker.findSuperTypeArguments(
             val nextEnvironment =
                 parameters
                     .zip(resolved.arguments)
-                    .mapNotNull { (parameter, argument) ->
+                    .mapNotNull { [parameter, argument] ->
                         val argumentType = argument.type?.resolve() ?: return@mapNotNull null
                         parameter to substituteType(argumentType, environment)
                     }

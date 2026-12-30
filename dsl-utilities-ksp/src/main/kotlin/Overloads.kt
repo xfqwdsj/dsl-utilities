@@ -75,7 +75,7 @@ internal fun DslProcessor.reserveGeneratedNames(
                         function.extensionReceiver == null &&
                         function.typeParameters.isEmpty() &&
                         function.parameters.size == constructorParameters.size &&
-                        function.parameters.withIndex().all { (index, parameter) ->
+                        function.parameters.withIndex().all { [index, parameter] ->
                             constructorParameters[index]?.let {
                                 checker.sameType(parameter.type.resolve(), it)
                             } == true
@@ -144,7 +144,7 @@ internal fun DslProcessor.reserveGeneratedNames(
                     existingConstructors.any { matchesOptionalBlockPrefix(it, signature, checker) })
         val reservedBy =
             generatedFunctionOwners[qualifiedName]
-                ?.firstOrNull { (_, reserved) -> sameSignature(reserved, signature, checker) }
+                ?.firstOrNull { [_, reserved] -> sameSignature(reserved, signature, checker) }
                 ?.first
         when {
             existing ->
@@ -229,7 +229,7 @@ internal fun DslProcessor.reserveGeneratedNames(
 
     if (!checker.valid) return
     for (name in typeNames) generatedTypeOwners[qualified(name)] = owner
-    for ((qualifiedName, entry) in reservedFunctions) {
+    for ([qualifiedName, entry] in reservedFunctions) {
         generatedFunctionOwners.getOrPut(qualifiedName) { mutableListOf() } += entry
     }
 }
@@ -245,7 +245,7 @@ internal fun sameSignature(
 ): Boolean =
     checker.sameType(first.receiver, second.receiver) &&
         first.parameters.size == second.parameters.size &&
-        first.parameters.zip(second.parameters).all { (firstType, secondType) ->
+        first.parameters.zip(second.parameters).all { [firstType, secondType] ->
             checker.sameType(firstType, secondType)
         } &&
         when {
@@ -276,7 +276,7 @@ internal fun matchesSignature(
 ): Boolean {
     if (!checker.sameType(function.extensionReceiver?.resolve(), signature.receiver)) return false
     if (function.parameters.size != signature.parameters.size + 1) return false
-    for ((index, parameter) in signature.parameters.withIndex()) {
+    for ([index, parameter] in signature.parameters.withIndex()) {
         if (!checker.sameType(function.parameters[index].type.resolve(), parameter)) return false
     }
     val rawBlock = function.parameters.last().type.resolve()
@@ -313,7 +313,7 @@ internal fun matchesOptionalBlockPrefix(
     if (!checker.sameType(function.extensionReceiver?.resolve(), signature.receiver)) return false
     if (function.typeParameters.isNotEmpty()) return false
     if (function.parameters.size < signature.parameters.size) return false
-    for ((index, parameter) in signature.parameters.withIndex()) {
+    for ([index, parameter] in signature.parameters.withIndex()) {
         if (!checker.sameType(function.parameters[index].type.resolve(), parameter)) return false
     }
     return function.parameters.drop(signature.parameters.size).all { it.hasDefault }

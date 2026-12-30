@@ -385,14 +385,14 @@ internal fun resultType(
         builder.primaryConstructor(
             FunSpec.constructorBuilder()
                 .apply {
-                    for ((name, typeName) in resultProperties) {
+                    for ([name, typeName] in resultProperties) {
                         addParameter(ParameterSpec.builder(name, typeName).build())
                     }
                 }
                 .build(),
         )
     }
-    for ((name, typeName) in resultProperties) {
+    for ([name, typeName] in resultProperties) {
         val modifiers = mutableListOf(KModifier.PUBLIC)
         if (name in overrides) modifiers += KModifier.OVERRIDE
         builder.addProperty(

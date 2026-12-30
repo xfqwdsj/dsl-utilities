@@ -235,7 +235,7 @@ internal fun DslProcessor.childScope(
         return null
     }
     val scopeParameters = mutableListOf<Parameter>()
-    for ((parameter, required) in declaredParameters.zip(child.required)) {
+    for ([parameter, required] in declaredParameters.zip(child.required)) {
         val parameterName =
             parameter.name?.asString()
                 ?: run {

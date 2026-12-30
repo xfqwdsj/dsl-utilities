@@ -35,7 +35,7 @@ internal fun mergeAnnotations(sources: List<List<AnnotationSpec>>): List<Annotat
             if (specs.putIfAbsent(key, spec) == null) order += key
             localCounts[key] = (localCounts[key] ?: 0) + 1
         }
-        for ((key, count) in localCounts) counts[key] = maxOf(counts[key] ?: 0, count)
+        for ([key, count] in localCounts) counts[key] = maxOf(counts[key] ?: 0, count)
     }
     return order.flatMap { key -> List(counts.getValue(key)) { specs.getValue(key) } }
 }

@@ -63,7 +63,7 @@ internal class Checker(
     fun onlyUnresolved(): Boolean = pending.isNotEmpty() && pending.size == unresolvedCount
 
     fun flush() {
-        for ((symbol, message) in pending) logger.error(message, symbol)
+        for ([symbol, message] in pending) logger.error(message, symbol)
         pending.clear()
     }
 
