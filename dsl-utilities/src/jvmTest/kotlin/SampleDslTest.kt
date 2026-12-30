@@ -109,7 +109,7 @@ class SampleDslTest {
         val builder = InheritingDslBuilder(extra = 3)
         assertEquals(7, builder.defaulted)
 
-        (val extra, val listStored, val base) =
+        val (extra, listStored, base) =
             builder
                 .apply {
                     base = "changed"
