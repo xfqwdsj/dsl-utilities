@@ -1,7 +1,6 @@
 # AGENTS.md
 
-Guidance for agents working in this repository. Everything here was verified against the code and the compiler; keep it
-current when behavior changes.
+Guidance for agents working in this repository. Keep it current when behavior changes.
 
 Keep this file to persistent design and rules: facts that go stale quickly — version numbers, annotation or file lists,
 test counts — belong in the code, and this file points to the source instead of copying it.
@@ -23,8 +22,8 @@ test counts — belong in the code, and this file points to the source instead o
 ## Commands
 
 - Fast loop: `./gradlew :dsl-utilities-ksp:compileKotlin :dsl-utilities:jvmTest --rerun`
-- Trustworthy verification (Gradle caching and the configuration cache can hide failures):
-  `./gradlew :dsl-utilities-ksp:compileKotlin :dsl-utilities-ksp:jar :dsl-utilities:jvmTest --no-build-cache --rerun-tasks`
+- To rebuild the processor and rerun JVM tests, use
+  `./gradlew :dsl-utilities-ksp:compileKotlin :dsl-utilities-ksp:jar :dsl-utilities:jvmTest --rerun-tasks`.
 - One test: `./gradlew :dsl-utilities:jvmTest --tests "*AliasHandlingTest"`
 - Run `./gradlew :verify :verifyTargets :verifyApple` on macOS for build changes. CI runs `:verifyTargets` on Ubuntu,
   `:verifyApple` on macOS and `:verifyWindows` on Windows.
@@ -35,11 +34,8 @@ test counts — belong in the code, and this file points to the source instead o
 
 ## Hard rules
 
-- All experiments, clones and temporary files go under `%TEMP%\opencode\<subdir>`. Never create files in
-  `Documents\Projects` (any IDE project directory) or in a bare temp root, and never modify the repository from a probe.
-- Do not commit anything on your own unless the session agreement covers it. Decide on autonomous commits — a
-  long-running task that needs history, or a non-main branch — **before the task starts** and request authorization with
-  the question tool.
+- Keep experiments and temporary copies outside the working tree. Run probes in an isolated copy of the project.
+- Commit only with the owner's authorization. Agree on any autonomous commits before starting the task.
 - Do not push, merge, or rewrite published history. The owner pushes branches; unpushed commits may be rewritten when a
   commit is misplaced or mis-scoped (split them instead of adding a fixup commit). Conventional commits with a scope:
   `fix(ksp):`, `test(ksp):`, `refactor(ksp):`, `docs(ksp):`, `build(ksp):`, `style(ksp):`; one concern per commit, and
@@ -90,10 +86,8 @@ test counts — belong in the code, and this file points to the source instead o
 
 ## Change workflow
 
-- Before committing: run the IDE formatter on every file changed since the last formatting pass (derive the list from
-  git instead of guessing), then the IDE lint at warning severity until it reports nothing, then the build and tests.
-  The formatter can overwrite a file from a stale editor buffer — re-check `git diff` after it runs.
-- Probe fixtures: temporary files under `dsl-utilities/src/jvmTest/kotlin` with unique names; run
+- Run the build and tests before committing.
+- In the isolated project copy, place probe fixtures under `dsl-utilities/src/jvmTest/kotlin`. Run
   `:dsl-utilities:kspTestKotlinJvm` for KSP diagnostics or `:dsl-utilities:compileTestKotlinJvm` for generated-code
   compilation, then delete them. A KSP error aborts compilation, so run diagnostics-expected and compile-expected probes
   in separate batches.
@@ -103,6 +97,6 @@ test counts — belong in the code, and this file points to the source instead o
 
 ## Deliberate decisions (do not "fix")
 
-- Unsupported declarations are rejected with diagnostics (member extensions, non-`@DslChild` functions, conflicting
-  names, incompatible supertype members) instead of generating uncompilable code; extend the diagnostics rather than
-  loosening the checks.
+- Report unsupported declarations through processor diagnostics. These include member extensions, conflicting names,
+  incompatible supertype members and abstract DSL functions missing a supported annotation. See `Generation.kt` for
+  the supported function forms.
