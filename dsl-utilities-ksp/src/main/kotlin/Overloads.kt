@@ -38,9 +38,11 @@ internal fun DslProcessor.reserveGeneratedNames(
 ) {
     fun qualified(name: String): String = if (packageName.isEmpty()) name else "$packageName.$name"
     val owner = spec.qualifiedName?.asString() ?: spec.simpleName.asString()
-    val typeNames =
-        listOf(names.builderName, names.resultName) +
-            listProperties.mapNotNull { it.scopeTypeName?.simpleName }
+    val typeNames = buildList {
+        add(names.builderName)
+        if (names.generateResult) add(names.resultName)
+        listProperties.mapNotNullTo(this) { it.scopeTypeName?.simpleName }
+    }
     if (typeNames.size != typeNames.toSet().size) {
         checker.report(
             spec,
@@ -172,7 +174,11 @@ internal fun DslProcessor.reserveGeneratedNames(
     if (names.generateFunction) {
         reserveFunction(
             names.functionName,
-            GeneratedSignature(null, requiredProperties.map { it.type }, specType),
+            GeneratedSignature(
+                null,
+                orderedRequiredProperties(requiredProperties).map { it.type },
+                specType,
+            ),
             optionalBlock =
                 spec.annotation(DSL_BUILDER_ANNOTATION)?.boolean("requireConfiguration") != true,
         )

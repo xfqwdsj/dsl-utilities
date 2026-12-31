@@ -13,10 +13,8 @@ import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.validate
 
 /**
- * Processes interfaces annotated with [DslBuilder][top.ltfan.dslutilities.DslBuilder] and generates
- * a builder class, an immutable result data class, and a top-level build function for each of them.
- * Child scopes declared with [DslChild][top.ltfan.dslutilities.DslChild] and list children declared
- * through [DslList][top.ltfan.dslutilities.DslList] receive generated composition functions.
+ * Generates builders and their configured result types and entry points from `@DslBuilder` specs.
+ * Standalone generators handle variants, aliases, merge extensions, and factory-derived builders.
  */
 class DslProcessor(
     internal val codeGenerator: CodeGenerator,
@@ -36,6 +34,7 @@ class DslProcessor(
     internal val generatedPropertyOwners = mutableMapOf<String, String>()
     internal val reportedStarProjections = mutableSetOf<String>()
     internal var packageDeclarations: MutableMap<String, List<KSDeclaration>>? = null
+    internal val auxiliaryFileCounts = mutableMapOf<String, Int>()
 
     override fun process(resolver: Resolver): List<KSAnnotated> {
         packageDeclarations = null
@@ -51,6 +50,10 @@ class DslProcessor(
             val spec = symbol as? KSClassDeclaration ?: continue
             if (!generate(spec, resolver)) deferred += spec
         }
+        processStandaloneVariants(resolver, deferred)
+        processStandaloneAliases(resolver, deferred)
+        processStandaloneMergeable(resolver, deferred)
+        processFactories(resolver, deferred)
         return deferred
     }
 }

@@ -2,6 +2,7 @@ package top.ltfan.dslutilities.ksp
 
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.NameAllocator
 
 /**
@@ -22,14 +23,19 @@ internal fun isSimpleIdentifier(name: String): Boolean =
 
 /**
  * The names of the generated classes and function for one DslBuilder interface, derived from the
- * interface name and overridden by the [DslBuilder][top.ltfan.dslutilities.DslBuilder] annotation
- * arguments.
+ * interface name and overridden by the `@DslBuilder` annotation arguments.
  */
 internal class Names(
     val resultName: String,
     val builderName: String,
     val functionName: String,
     val generateFunction: Boolean,
+    val generateResult: Boolean = true,
+    val generateCopy: Boolean = false,
+    val copyName: String = "toBuilder",
+    val editName: String = "edit",
+    val editInvoke: Boolean = false,
+    val reuseEqual: Boolean = true,
 ) {
     fun builderType(packageName: String): ClassName = ClassName(packageName, builderName)
 
@@ -47,10 +53,29 @@ internal class Names(
                 annotation?.string("builderName").takeUnless { it.isNullOrEmpty() }
                     ?: defaultBuilder
             val generateFunction = annotation?.boolean("generateFunction") ?: true
+            val generateResult = annotation?.boolean("generateResult") ?: true
+            val generateCopy = annotation?.boolean("generateCopy") ?: false
+            val copyName =
+                annotation?.string("copyName").takeUnless { it.isNullOrEmpty() } ?: "toBuilder"
+            val editName =
+                annotation?.string("editName").takeUnless { it.isNullOrEmpty() } ?: "edit"
+            val editInvoke = annotation?.boolean("editInvoke") ?: false
+            val reuseEqual = annotation?.boolean("reuseEqual") ?: true
             val functionName =
                 annotation?.string("functionName").takeUnless { it.isNullOrEmpty() }
                     ?: defaultFunction.takeIf { generateFunction }.orEmpty()
-            return Names(resultName, builderName, functionName, generateFunction)
+            return Names(
+                resultName,
+                builderName,
+                functionName,
+                generateFunction,
+                generateResult,
+                generateCopy,
+                copyName,
+                editName,
+                editInvoke,
+                reuseEqual,
+            )
         }
     }
 }
@@ -62,3 +87,10 @@ internal class Names(
  */
 internal fun derivedBaseName(specName: String): String =
     specName.removeSuffix("Dsl").takeIf { it.isNotEmpty() } ?: specName
+
+internal fun KSAnnotation?.requestedVisibility(field: String, fallback: KModifier): KModifier =
+    when (this?.enumNames(field)?.firstOrNull()) {
+        "Public" -> KModifier.PUBLIC
+        "Internal" -> KModifier.INTERNAL
+        else -> fallback
+    }

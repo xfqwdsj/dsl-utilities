@@ -12,9 +12,10 @@ test counts — belong in the code, and this file points to the source instead o
   classes and `build…` functions.
 - Code generation is built on KotlinPoet and KSP; current tool versions live in `gradle/libs.versions.toml`.
 - The processor lives under `dsl-utilities-ksp/src/main/kotlin` as focused files rather than one file; keep it that way.
-  Pipeline: `DslProcessor.process` → `Generation.generate` phases (spec members → child scopes → result-supertype
-  validation → name reservation → `FileContext` allocation → emission). `Checker` holds per-spec buffered diagnostics,
-  `FileContext` holds per-file name allocation and import aliasing, `DslProcessor` holds cross-round registries.
+  Pipeline: `DslProcessor.process` runs `Generation.generate` for `@DslBuilder` specs and standalone generators for
+  top-level variant, alias, merge, and factory annotations. Generation resolves models and diagnostics before name
+  reservation, `FileContext` allocation, and emission. `Checker` holds per-spec buffered diagnostics, `FileContext`
+  holds per-file name allocation and import aliasing, and `DslProcessor` holds cross-round registries.
 - Tests and fixtures live in `dsl-utilities/src/jvmTest/kotlin`. The `kspJvmTest` configuration supplies the processor
   to `:dsl-utilities:kspTestKotlinJvm`. Some tests read generated sources from `build/generated/ksp` relative to the
   `dsl-utilities` module directory.
@@ -97,6 +98,6 @@ test counts — belong in the code, and this file points to the source instead o
 
 ## Deliberate decisions (do not "fix")
 
-- Report unsupported declarations through processor diagnostics. These include member extensions, conflicting names,
+- Report unsupported declarations through processor diagnostics. These include extension properties, conflicting names,
   incompatible supertype members and abstract DSL functions missing a supported annotation. See `Generation.kt` for
-  the supported function forms.
+  the supported function forms and `ListEntryResolution.kt` for extension receiver mapping.

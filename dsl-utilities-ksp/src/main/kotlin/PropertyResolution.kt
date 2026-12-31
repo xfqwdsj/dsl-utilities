@@ -1,13 +1,16 @@
 package top.ltfan.dslutilities.ksp
 
 import com.google.devtools.ksp.getAllSuperTypes
+import com.google.devtools.ksp.getConstructors
 import com.google.devtools.ksp.getDeclaredProperties
+import com.google.devtools.ksp.getVisibility
 import com.google.devtools.ksp.isAbstract
 import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.Variance
+import com.google.devtools.ksp.symbol.Visibility
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.MUTABLE_LIST
 
@@ -71,19 +74,44 @@ internal fun requiredProperty(
     }
     val validator = checker.validator(property, name, annotation?.type("validator"), resolvedType)
     if (checker.diagnosticCount != diagnostics) return null
+    val parameter = property.annotation(DSL_PARAMETER_ANNOTATION)
+    val parameterName = parameter?.string("name")?.takeIf { it.isNotEmpty() } ?: name
+    if (!isSimpleIdentifier(parameterName)) {
+        checker.report(
+            property,
+            "@DslParameter.name of property $name must be a simple identifier.",
+        )
+        return null
+    }
+    val parameterInitial = parameter?.providedString("initial")
+    val parameterProvider =
+        checker.initialProvider(property, name, parameter?.type("provider"), resolvedType)
+    if (checker.diagnosticCount != diagnostics) return null
+    if (parameterInitial != null && parameterProvider != null) {
+        checker.report(
+            property,
+            "@DslParameter.initial and @DslParameter.provider are mutually exclusive for property $name.",
+        )
+        return null
+    }
+    val defaultValue = parameterInitial?.let {
+        checker.literal(property, name, it, resolvedType) ?: return null
+    }
     return RequiredProperty(
         name,
         typeName,
         resolvedType,
         validator,
         checker.message(annotation, name),
+        parameterName,
+        defaultValue,
+        parameterProvider,
+        parameter?.int("order") ?: 0,
+        annotations = checker.declarationAnnotations(property),
     )
 }
 
-/**
- * Value properties are declared as `var` with [DslValue][top.ltfan.dslutilities.DslValue]: they are
- * set inside the DSL block with the validator and mapper wired inline into the generated accessors.
- */
+/** Resolves a mutable `@DslValue` property and the validation and mapping used by its accessors. */
 internal fun valueProperty(
     name: String,
     property: KSPropertyDeclaration,
@@ -158,6 +186,27 @@ internal fun valueProperty(
     val hook =
         checker.hook(property, name, annotation.type("hook"), resolvedType, DSL_VALUE_HOOK_NAME)
     if (checker.diagnosticCount != diagnostics) return null
+    val parameter = property.annotation(DSL_PARAMETER_ANNOTATION)
+    val parameterName = parameter?.let { annotation ->
+        annotation.string("name")?.takeIf { it.isNotEmpty() } ?: name
+    }
+    if (parameterName != null && !isSimpleIdentifier(parameterName)) {
+        checker.report(
+            property,
+            "@DslParameter.name of property $name must be a simple identifier.",
+        )
+        return null
+    }
+    if (
+        parameter?.providedString("initial") != null ||
+            parameter?.type("provider")?.let { !it.isUnit() } == true
+    ) {
+        checker.report(
+            property,
+            "@DslParameter.initial and @DslParameter.provider apply to val properties; use @DslValue for mutable property defaults.",
+        )
+        return null
+    }
     return ValueProperty(
         name = name,
         typeName = typeName,
@@ -170,14 +219,15 @@ internal fun valueProperty(
         validator = validator,
         message = checker.message(annotation, name),
         required = required,
+        parameterName = parameterName,
+        parameterOrder = parameter?.int("order") ?: 0,
+        sourceAnnotations = checker.declarationAnnotations(property),
     )
 }
 
 /**
- * List properties are declared as `var` with [DslList][top.ltfan.dslutilities.DslList]: their
- * elements are mutated inside the DSL block and are validated in the generated build function; the
- * generated result class exposes them as read-only lists. Each declared child receives a generated
- * element function that builds the child value and adds it to the list.
+ * Resolves a mutable `@DslList` property, its element validation, and its child entry points. The
+ * builder validates elements at build time and exposes a read-only list in the result.
  */
 internal fun DslProcessor.listProperty(
     name: String,
@@ -244,8 +294,25 @@ internal fun DslProcessor.listProperty(
         )
     if (checker.diagnosticCount != diagnostics) return null
 
+    val childrenTypes = annotation.typeArray("children")
+    val converters = annotation.typeArray("converters")
+    if (converters.isNotEmpty() && converters.size != childrenTypes.size) {
+        checker.report(
+            property,
+            "@DslList.converters of $name must match the number of children.",
+        )
+        return null
+    }
+    val singleConverter = annotation.type("converter")?.takeUnless { it.isUnit() }
+    if (singleConverter != null && childrenTypes.size != 1) {
+        checker.report(
+            property,
+            "@DslList.converter of $name requires exactly one child; use converters for several children.",
+        )
+        return null
+    }
     val children = mutableListOf<ChildSpec>()
-    for (argumentType in annotation.typeArray("children")) {
+    for ([index, argumentType] in childrenTypes.withIndex()) {
         if (argumentType.isError) {
             checker.reportUnresolved(
                 property,
@@ -263,7 +330,9 @@ internal fun DslProcessor.listProperty(
                     return null
                 }
         val child = resolveChild(childDeclaration, checker) ?: return null
-        if (!acceptsChildResult(resolvedElementType, child, checker)) {
+        val converterType =
+            singleConverter ?: converters.getOrNull(index)?.takeUnless { it.isUnit() }
+        if (converterType == null && !acceptsChildResult(resolvedElementType, child, checker)) {
             checker.report(
                 property,
                 "Child ${child.specTypeName.canonicalName} produces ${child.resultType.canonicalName}, which is not assignable to the element type $elementTypeName of @DslList property $name.",
@@ -286,6 +355,60 @@ internal fun DslProcessor.listProperty(
         checker.report(property, "@DslList.scopeName of $name must be a simple identifier.")
         return null
     }
+    val additions =
+        annotation.enumNames("additions").map { name ->
+            ListAddition.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?: run {
+                    checker.report(property, "Unknown @DslList addition $name on property $name.")
+                    return null
+                }
+        }
+    val additionName =
+        annotation.string("additionName").takeUnless { it.isNullOrEmpty() }
+            ?: scopeName.takeIf { it.isNotEmpty() }
+            ?: name
+    if (additions.isNotEmpty() && !isSimpleIdentifier(additionName)) {
+        checker.report(property, "@DslList.additionName of $name must be a simple identifier.")
+        return null
+    }
+    for ([index, child] in children.withIndex()) {
+        val converterType =
+            singleConverter ?: converters.getOrNull(index)?.takeUnless { it.isUnit() }
+        if (converterType == null) continue
+        val contract =
+            checker.factory(
+                property,
+                "The @DslList converter for child ${child.specTypeName.simpleName} of $name",
+                converterType,
+            ) ?: return null
+        val sourceName = contract.sourceType?.declaration?.qualifiedName?.asString()
+        val acceptedSource =
+            sourceName == child.resultType.canonicalName ||
+                (child.resultSupertype != null &&
+                    contract.sourceType?.isAssignableFrom(child.resultSupertype) == true)
+        if (!acceptedSource) {
+            checker.report(
+                property,
+                "The converter for child ${child.specTypeName.simpleName} of $name must accept ${child.resultType.canonicalName}.",
+            )
+            return null
+        }
+        val resultType = contract.resultType
+        if (resultType == null || !resolvedElementType.isAssignableFrom(resultType)) {
+            checker.report(
+                property,
+                "The converter for child ${child.specTypeName.simpleName} of $name must return $elementTypeName.",
+            )
+            return null
+        }
+        child.converter = contract.instantiation
+    }
+    val constructorAdditions =
+        if (ListAddition.Constructor in additions) {
+            resolveConstructorAdditions(property, resolvedElementType, checker) ?: return null
+        } else {
+            emptyList()
+        }
     return ListProperty(
         name,
         listTypeName,
@@ -297,5 +420,75 @@ internal fun DslProcessor.listProperty(
         checker.message(annotation, name),
         children,
         scopeName,
+        additions = additions,
+        additionName = additionName,
+        constructorAdditions = constructorAdditions,
     )
+}
+
+private fun resolveConstructorAdditions(
+    property: KSPropertyDeclaration,
+    elementType: KSType,
+    checker: Checker,
+): List<ConstructorAddition>? {
+    val declaration =
+        checker.expandAliases(elementType).declaration as? KSClassDeclaration
+            ?: run {
+                checker.report(
+                    property,
+                    "@DslList Constructor additions require a class element type.",
+                )
+                return null
+            }
+    val environment =
+        declaration.typeParameters
+            .zip(checker.expandAliases(elementType).arguments)
+            .mapNotNull { [parameter, argument] ->
+                argument.type?.resolve()?.let { parameter to it }
+            }
+            .toMap()
+    val additions = mutableListOf<ConstructorAddition>()
+    val signatures = mutableSetOf<String>()
+    for (constructor in declaration.getConstructors()) {
+        if (
+            constructor.getVisibility() == Visibility.PRIVATE ||
+                constructor.getVisibility() == Visibility.PROTECTED
+        ) {
+            continue
+        }
+        val parameters = mutableListOf<CallableParameter>()
+        var valid = true
+        for (parameter in constructor.parameters) {
+            val name = parameter.name?.asString()
+            if (name == null) {
+                valid = false
+                break
+            }
+            val declared = parameter.type.resolve()
+            val substituted = checker.substituteType(declared, environment)
+            val typeName = checker.renderTypeName(parameter, substituted, declared)
+            if (typeName == null) {
+                valid = false
+                break
+            }
+            parameters +=
+                CallableParameter(
+                    name = name,
+                    typeName = typeName,
+                    type = checker.expandAliases(substituted),
+                    isVararg = parameter.isVararg,
+                )
+        }
+        if (!valid) return null
+        val signature = parameters.joinToString(",") { it.typeName.toString() }
+        if (signatures.add(signature)) additions += ConstructorAddition(parameters)
+    }
+    if (additions.isEmpty()) {
+        checker.report(
+            property,
+            "@DslList Constructor additions found no accessible constructor for ${declaration.simpleName.asString()}.",
+        )
+        return null
+    }
+    return additions
 }

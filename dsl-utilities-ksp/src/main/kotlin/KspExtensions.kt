@@ -18,6 +18,13 @@ internal fun KSAnnotated.annotation(qualifiedName: String): KSAnnotation? =
         it.annotationType.resolve().declaration.qualifiedName?.asString() == qualifiedName
     }
 
+internal fun KSAnnotated.annotations(qualifiedName: String): List<KSAnnotation> =
+    annotations
+        .filter {
+            it.annotationType.resolve().declaration.qualifiedName?.asString() == qualifiedName
+        }
+        .toList()
+
 /**
  * Merges the repeated annotations of [sources] into the specs to emit. Each source contributes its
  * own occurrence count; the highest count of any single source wins and the specs keep the order of
@@ -63,7 +70,7 @@ internal fun KSType.hasUnboundProjection(): Boolean =
 /**
  * Returns whether this annotation is the compiler marker [className]. An annotation that resolves
  * to a declaration is matched by its qualified name, so a user annotation that reuses the marker's
- * short name is not mistaken for it. A marker like `kotlin.ExtensionFunctionType` is synthetic: KSP
+ * short name is not mistaken for it. A marker like `ExtensionFunctionType` is synthetic: KSP
  * exposes it without a resolvable declaration, so the short name derived from the constant is the
  * fallback.
  */
@@ -76,7 +83,7 @@ internal fun KSAnnotation.isMarker(className: ClassName): Boolean {
     }
 }
 
-/** Returns whether this type is `kotlin.Unit`. */
+/** Returns whether this type is `Unit`. */
 internal fun KSType.isUnit(): Boolean = declaration.isClass(UNIT)
 
 /**
@@ -107,6 +114,9 @@ internal fun KSAnnotation.string(name: String): String? =
 internal fun KSAnnotation.boolean(name: String): Boolean? =
     arguments.firstOrNull { it.name?.asString() == name }?.value as? Boolean
 
+internal fun KSAnnotation.int(name: String): Int? =
+    (arguments.firstOrNull { it.name?.asString() == name }?.value as? Number)?.toInt()
+
 internal fun KSAnnotation.type(name: String): KSType? =
     when (val value = arguments.firstOrNull { it.name?.asString() == name }?.value) {
         is KSType -> value
@@ -124,3 +134,30 @@ internal fun KSAnnotation.typeArray(name: String): List<KSType> =
             }
         }
         .orEmpty()
+
+/** Returns normalized enum-entry names supplied to this annotation argument. */
+internal fun KSAnnotation.enumNames(name: String): List<String> {
+    fun normalize(value: Any?): String? =
+        when (value) {
+            is KSDeclaration -> value.simpleName.asString()
+            is KSType -> value.declaration.simpleName.asString()
+            is String -> value.substringAfterLast('.')
+            else -> null
+        }
+    val value = arguments.firstOrNull { it.name?.asString() == name }?.value ?: return emptyList()
+    return when (value) {
+        is List<*> -> value.mapNotNull(::normalize)
+        else -> listOfNotNull(normalize(value))
+    }
+}
+
+/** Returns string values from an array-valued annotation argument. */
+internal fun KSAnnotation.strings(name: String): List<String> {
+    val value = arguments.firstOrNull { it.name?.asString() == name }?.value ?: return emptyList()
+    return when (value) {
+        is List<*> -> value.filterIsInstance<String>()
+        is Array<*> -> value.filterIsInstance<String>()
+        is String -> listOf(value)
+        else -> emptyList()
+    }
+}

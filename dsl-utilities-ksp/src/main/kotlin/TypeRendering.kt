@@ -13,17 +13,25 @@ import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.google.devtools.ksp.symbol.KSTypeReference
 import com.google.devtools.ksp.symbol.KSValueParameter
 import com.google.devtools.ksp.symbol.Variance
+import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.ExperimentalKotlinPoetApi
 import com.squareup.kotlinpoet.LIST
 import com.squareup.kotlinpoet.LambdaTypeName
+import com.squareup.kotlinpoet.MAP
+import com.squareup.kotlinpoet.MUTABLE_LIST
+import com.squareup.kotlinpoet.MUTABLE_MAP
+import com.squareup.kotlinpoet.MUTABLE_SET
 import com.squareup.kotlinpoet.ParameterSpec
 import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import com.squareup.kotlinpoet.SET
 import com.squareup.kotlinpoet.STAR
 import com.squareup.kotlinpoet.TypeName
+import com.squareup.kotlinpoet.TypeVariableName
 import com.squareup.kotlinpoet.WildcardTypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
+import com.squareup.kotlinpoet.ksp.toTypeVariableName
 
 /** Returns the immutable list type generated for a list result property. */
 internal fun Checker.immutableListType(elementType: KSType): KSType? {
@@ -38,6 +46,49 @@ internal fun Checker.immutableListType(elementType: KSType): KSType? {
         )
     return declaration.asType(listOf(argument))
 }
+
+internal fun Checker.mutableListType(elementType: KSType): KSType? =
+    parameterizedKSType(MUTABLE_LIST, listOf(elementType))
+
+internal fun Checker.immutableMapType(keyType: KSType, valueType: KSType): KSType? =
+    parameterizedKSType(MAP, listOf(keyType, valueType))
+
+internal fun Checker.mutableMapType(keyType: KSType, valueType: KSType): KSType? =
+    parameterizedKSType(MUTABLE_MAP, listOf(keyType, valueType))
+
+internal fun Checker.immutableSetType(elementType: KSType): KSType? =
+    parameterizedKSType(SET, listOf(elementType))
+
+internal fun Checker.mutableSetType(elementType: KSType): KSType? =
+    parameterizedKSType(MUTABLE_SET, listOf(elementType))
+
+private fun Checker.parameterizedKSType(
+    className: ClassName,
+    arguments: List<KSType>,
+): KSType? {
+    val declaration =
+        resolver.getClassDeclarationByName(
+            resolver.getKSNameFromString(className.canonicalName),
+        ) ?: return null
+    val typeArguments = arguments.map { argument ->
+        resolver.getTypeArgument(
+            resolver.createKSTypeReferenceFromKSType(expandAliases(argument)),
+            Variance.INVARIANT,
+        )
+    }
+    return declaration.asType(typeArguments)
+}
+
+/** Renders the declaration-site type parameters of [declaration] as invariant generated names. */
+internal fun typeVariables(declaration: KSClassDeclaration): List<TypeVariableName> =
+    declaration.typeParameters.map { parameter ->
+        val rendered = parameter.toTypeVariableName()
+        TypeVariableName(parameter.name.asString(), *rendered.bounds.toTypedArray())
+    }
+
+/** Applies [arguments] to a generated class name when the specification is generic. */
+internal fun ClassName.withTypeArguments(arguments: List<TypeName>): TypeName =
+    if (arguments.isEmpty()) this else parameterizedBy(arguments)
 
 /**
  * Returns an overload key of the function name, its context inputs, extension receiver and value

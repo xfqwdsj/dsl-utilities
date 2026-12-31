@@ -1,5 +1,6 @@
 package top.ltfan.dslutilities.ksp
 
+import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.getVisibility
 import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.Resolver
@@ -7,11 +8,18 @@ import com.google.devtools.ksp.symbol.ClassKind
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.Visibility
 import com.squareup.kotlinpoet.ANY
+import com.squareup.kotlinpoet.AnnotationSpec
 import com.squareup.kotlinpoet.ClassName
 import com.squareup.kotlinpoet.FileSpec
+import com.squareup.kotlinpoet.FunSpec
+import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.LIST
+import com.squareup.kotlinpoet.MAP
 import com.squareup.kotlinpoet.NameAllocator
 import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
+import com.squareup.kotlinpoet.PropertySpec
+import com.squareup.kotlinpoet.SET
+import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
@@ -34,10 +42,10 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         )
         return true
     }
-    if (names.resultName == specName || names.builderName == specName) {
+    if ((names.generateResult && names.resultName == specName) || names.builderName == specName) {
         val reused =
             listOfNotNull(
-                "resultName".takeIf { names.resultName == specName },
+                "resultName".takeIf { names.generateResult && names.resultName == specName },
                 "builderName".takeIf { names.builderName == specName },
             )
         logger.error(
@@ -46,22 +54,8 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         )
         return true
     }
-    if (names.resultName == names.builderName) {
+    if (names.generateResult && names.resultName == names.builderName) {
         logger.error("The result and builder names of $specName must differ from each other.", spec)
-        return true
-    }
-    if (
-        names.generateFunction && names.functionName in setOf(names.resultName, names.builderName)
-    ) {
-        val conflicting =
-            listOfNotNull(
-                "resultName".takeIf { names.functionName == names.resultName },
-                "builderName".takeIf { names.functionName == names.builderName },
-            )
-        logger.error(
-            "@DslBuilder.functionName of $specName must differ from ${conflicting.joinToString(" and ")}, so calls resolve to the generated function.",
-            spec,
-        )
         return true
     }
     if (!names.generateFunction && names.functionName.isNotEmpty()) {
@@ -70,7 +64,8 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
     }
     val invalidNames =
         listOfNotNull(
-            "resultName (${names.resultName})".takeIf { !isSimpleIdentifier(names.resultName) },
+            "resultName (${names.resultName})"
+                .takeIf { names.generateResult && !isSimpleIdentifier(names.resultName) },
             "builderName (${names.builderName})".takeIf { !isSimpleIdentifier(names.builderName) },
         )
     if (invalidNames.isNotEmpty()) {
@@ -84,6 +79,16 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         logger.error("@DslBuilder.functionName of $specName must be a simple identifier.", spec)
         return true
     }
+    if (
+        names.generateCopy &&
+            (!isSimpleIdentifier(names.copyName) || !isSimpleIdentifier(names.editName))
+    ) {
+        logger.error(
+            "@DslBuilder.copyName and editName of $specName must be simple identifiers.",
+            spec,
+        )
+        return true
+    }
 
     val checker = Checker(resolver, logger, packageName)
     val requireConfiguration = annotation?.boolean("requireConfiguration") == true
@@ -95,21 +100,79 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         )
         return handled(checker)
     }
-    val specTypeName = spec.toClassName()
-    if (spec.typeParameters.isNotEmpty()) {
-        checker.report(
-            spec,
-            "DslBuilder interfaces must not declare type parameters; the generated builder and result classes do not carry them.",
-        )
-        return handled(checker)
-    }
+    val specClassName = spec.toClassName()
+    val typeVariables = typeVariables(spec)
+    val specTypeName = specClassName.withTypeArguments(typeVariables)
     val buildHook = checker.buildHook(spec, annotation?.type("buildHook"))
     val visibility = effectiveVisibility(spec, checker) ?: return handled(checker)
+    val resolvedResult =
+        resolveResultMode(
+            spec,
+            typeVariables,
+            annotation,
+            names.generateResult,
+            checker,
+        ) ?: return handled(checker)
+    val scopeType = annotation?.type("scope")?.takeUnless { it.isUnit() }
+    val scopeDeclaration: KSClassDeclaration? =
+        if (scopeType == null) {
+            null
+        } else {
+            if (scopeType.isError) {
+                checker.reportUnresolved(spec, "@DslBuilder.scope is not resolvable yet.")
+                return handled(checker)
+            }
+            val declaration = checker.expandAliases(scopeType).declaration as? KSClassDeclaration
+            if (declaration?.classKind != ClassKind.INTERFACE) {
+                checker.report(spec, "@DslBuilder.scope must reference an interface.")
+                return handled(checker)
+            }
+            val scopeName = declaration.qualifiedName?.asString()
+            val implemented =
+                declaration.qualifiedName == spec.qualifiedName ||
+                    spec.getAllSuperTypes().any {
+                        it.declaration.qualifiedName?.asString() == scopeName
+                    }
+            if (!implemented) {
+                checker.report(
+                    spec,
+                    "@DslBuilder.scope ${declaration.simpleName.asString()} must be implemented by ${spec.simpleName.asString()}.",
+                )
+                return handled(checker)
+            }
+            if (
+                declaration.typeParameters.isNotEmpty() &&
+                    declaration.typeParameters.size != typeVariables.size
+            ) {
+                checker.report(
+                    spec,
+                    "@DslBuilder.scope ${declaration.simpleName.asString()} must have the same number of type parameters as ${spec.simpleName.asString()}.",
+                )
+                return handled(checker)
+            }
+            declaration
+        }
+    val scopeVisibility =
+        scopeDeclaration?.let { effectiveVisibility(it, checker) ?: return handled(checker) }
+            ?: visibility
+    val blockReceiverTypeName =
+        if (scopeDeclaration == null) {
+            specTypeName
+        } else {
+            val base = scopeDeclaration.toClassName()
+            if (scopeDeclaration.typeParameters.isEmpty()) base
+            else base.withTypeArguments(typeVariables)
+        }
+    val memberOwnerTypeName = if (scopeDeclaration != null) specTypeName else null
 
     val requiredProperties = mutableListOf<RequiredProperty>()
     val valueProperties = mutableListOf<ValueProperty>()
     val listProperties = mutableListOf<ListProperty>()
+    val mapProperties = mutableListOf<MapProperty>()
+    val setProperties = mutableListOf<SetProperty>()
     val childScopes = mutableListOf<ChildScope>()
+    val propertyAliases = mutableListOf<PropertyAliasSpec>()
+    val functionAliases = mutableListOf<FunctionAliasSpec>()
     val hierarchy = Hierarchy(checker, reportedStarProjections)
     val specProperties = hierarchy.allProperties(spec)
     for (member in specProperties) {
@@ -117,23 +180,28 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         val name = property.simpleName.asString()
         val dslValue = property.annotation(DSL_VALUE_ANNOTATION)
         val dslList = property.annotation(DSL_LIST_ANNOTATION)
+        val dslMap = property.annotation(DSL_MAP_ANNOTATION)
+        val dslSet = property.annotation(DSL_SET_ANNOTATION)
+        val dslChild = property.annotation(DSL_CHILD_ANNOTATION)
 
         if (
             dslValue?.string("resultName")?.isNotEmpty() == true ||
-                dslList?.string("resultName")?.isNotEmpty() == true
+                dslList?.string("resultName")?.isNotEmpty() == true ||
+                dslMap?.string("resultName")?.isNotEmpty() == true ||
+                dslSet?.string("resultName")?.isNotEmpty() == true
         ) {
             checker.report(
                 property,
-                "@DslValue.resultName and @DslList.resultName apply to functions; property $name uses its own name.",
+                "DSL resultName arguments apply to functions; property $name uses its own name.",
             )
             continue
         }
 
         if (!hierarchy.isAbstract(property)) {
-            if (dslValue != null || dslList != null) {
+            if (dslValue != null || dslList != null || dslMap != null || dslSet != null) {
                 checker.report(
                     property,
-                    "Property $name must be abstract for @DslValue or @DslList to generate its accessors.",
+                    "Property $name must be abstract for DSL annotations to generate its accessors.",
                 )
             }
             continue
@@ -149,18 +217,45 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
             checker.report(property, "Property $name must not declare an extension receiver.")
             continue
         }
-        if (dslValue != null && dslList != null) {
+        if (listOfNotNull(dslValue, dslList, dslMap, dslSet).size > 1) {
             checker.report(
                 property,
-                "Property $name must not be annotated with both @DslValue and @DslList.",
+                "Property $name must have exactly one of @DslValue, @DslList, @DslMap, or @DslSet.",
+            )
+            continue
+        }
+        if (
+            dslChild != null &&
+                (dslValue == null ||
+                    !property.isMutable ||
+                    dslList != null ||
+                    dslMap != null ||
+                    dslSet != null)
+        ) {
+            checker.report(
+                property,
+                "@DslChild property $name must be a mutable @DslValue property.",
             )
             continue
         }
         val declarationType = property.type.resolve()
         val type = checker.substituteType(declarationType, member.environment)
+        var aliasTypeName: TypeName? = null
         if (dslList != null) {
-            listProperty(name, property, type, declarationType, dslList, checker)
-                ?.let(listProperties::add)
+            listProperty(name, property, type, declarationType, dslList, checker)?.let {
+                aliasTypeName = it.typeName
+                listProperties += it
+            }
+        } else if (dslMap != null) {
+            mapProperty(name, property, type, declarationType, dslMap, checker)?.let {
+                aliasTypeName = it.typeName
+                mapProperties += it
+            }
+        } else if (dslSet != null) {
+            setProperty(name, property, type, declarationType, dslSet, checker)?.let {
+                aliasTypeName = it.typeName
+                setProperties += it
+            }
         } else if (!property.isMutable) {
             requiredProperty(
                     name,
@@ -170,41 +265,117 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
                     dslValue,
                     checker,
                 )
-                ?.let(requiredProperties::add)
+                ?.let {
+                    aliasTypeName = it.typeName
+                    requiredProperties += it
+                }
         } else if (dslValue != null) {
-            valueProperty(name, property, type, declarationType, dslValue, checker)
-                ?.let(valueProperties::add)
+            valueProperty(name, property, type, declarationType, dslValue, checker)?.let { resolved
+                ->
+                aliasTypeName = resolved.typeName
+                if (dslChild != null) {
+                    resolved.propertyChild =
+                        resolvePropertyChild(
+                            property,
+                            name,
+                            resolved.type,
+                            resolved.typeName,
+                            dslChild,
+                            checker,
+                        )
+                }
+                valueProperties += resolved
+            }
         } else {
-            checker.report(property, "Property $name must be annotated with @DslValue or @DslList.")
+            checker.report(
+                property,
+                "Property $name must be annotated with @DslValue, @DslList, @DslMap, or @DslSet.",
+            )
+        }
+        val resolvedAliasType = aliasTypeName
+        if (resolvedAliasType != null) {
+            for (aliasAnnotation in property.annotations(DSL_ALIAS_ANNOTATION)) {
+                val aliasName = aliasAnnotation.string("name")
+                if (aliasName == null || !isSimpleIdentifier(aliasName)) {
+                    checker.report(
+                        property,
+                        "@DslAlias on property $name must use a simple identifier.",
+                    )
+                } else if (aliasName == name) {
+                    checker.report(
+                        property,
+                        "@DslAlias on property $name must differ from the property name.",
+                    )
+                } else {
+                    val [propertyAnnotations, getterAnnotations] =
+                        checker.splitPropertyAnnotations(checker.declarationAnnotations(property))
+                    propertyAliases +=
+                        PropertyAliasSpec(
+                            name = aliasName,
+                            targetName = name,
+                            typeName = resolvedAliasType,
+                            mutable = property.isMutable,
+                            annotations = propertyAnnotations,
+                            getterAnnotations = getterAnnotations,
+                        )
+                }
+            }
         }
     }
 
     val abstractFunctions = hierarchy.abstractFunctions(spec)
     val specMemberNames =
         specProperties.mapTo(mutableSetOf()) { it.declaration.simpleName.asString() }
-    for ([name, overloads] in abstractFunctions.groupBy { it.declaration.simpleName.asString() }) {
-        if (overloads.size > 1) {
-            checker.report(
-                spec,
-                "DslBuilder interface $specName overloads child-scope function $name; overloaded child-scope names are not supported.",
-            )
-        }
-    }
     for (member in hierarchy.allFunctions(spec)) {
         val function = member.declaration
         specMemberNames += function.simpleName.asString()
-        if (function.isAbstract) continue
-        if (
-            function.annotation(DSL_CHILD_ANNOTATION) != null ||
-                function.annotation(DSL_VALUE_ANNOTATION) != null ||
-                function.annotation(DSL_LIST_ANNOTATION) != null
-        ) {
-            checker.report(
-                function,
-                "Annotated DSL function ${function.simpleName.asString()} declares a body; declare it abstract so the processor can generate the body.",
-            )
+        if (!function.isAbstract) {
+            if (
+                function.annotation(DSL_CHILD_ANNOTATION) != null ||
+                    function.annotation(DSL_VALUE_ANNOTATION) != null ||
+                    function.annotation(DSL_LIST_ANNOTATION) != null ||
+                    function.annotation(DSL_MAP_ANNOTATION) != null ||
+                    function.annotation(DSL_SET_ANNOTATION) != null
+            ) {
+                checker.report(
+                    function,
+                    "Annotated DSL function ${function.simpleName.asString()} declares a body; declare it abstract so the processor can generate the body.",
+                )
+            }
         }
         if (function.getVisibility() == Visibility.PRIVATE) continue
+        val aliasAnnotations = function.annotations(DSL_ALIAS_ANNOTATION)
+        if (aliasAnnotations.isNotEmpty()) {
+            val name = function.simpleName.asString()
+            if (function.extensionReceiver != null) {
+                checker.report(
+                    function,
+                    "@DslAlias on DslBuilder function $name requires a function without an extension receiver; annotate the top-level function instead.",
+                )
+            } else {
+                val callable = checker.callableModel(function, member.environment)
+                if (callable != null) {
+                    for (aliasAnnotation in aliasAnnotations) {
+                        val aliasName = aliasAnnotation.string("name")
+                        when {
+                            aliasName == null || !isSimpleIdentifier(aliasName) ->
+                                checker.report(
+                                    function,
+                                    "@DslAlias on function $name must use a simple identifier.",
+                                )
+
+                            aliasName == name ->
+                                checker.report(
+                                    function,
+                                    "@DslAlias on function $name must differ from the function name.",
+                                )
+
+                            else -> functionAliases += FunctionAliasSpec(aliasName, callable)
+                        }
+                    }
+                }
+            }
+        }
         if (
             function.simpleName.asString() == BUILD_FUNCTION &&
                 function.parameters.isEmpty() &&
@@ -223,7 +394,18 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         val childAnnotation = function.annotation(DSL_CHILD_ANNOTATION)
         val valueAnnotation = function.annotation(DSL_VALUE_ANNOTATION)
         val listAnnotation = function.annotation(DSL_LIST_ANNOTATION)
-        if (listOfNotNull(childAnnotation, valueAnnotation, listAnnotation).size > 1) {
+        val mapAnnotation = function.annotation(DSL_MAP_ANNOTATION)
+        val setAnnotation = function.annotation(DSL_SET_ANNOTATION)
+        if (
+            listOfNotNull(
+                    childAnnotation,
+                    valueAnnotation,
+                    listAnnotation,
+                    mapAnnotation,
+                    setAnnotation,
+                )
+                .size > 1
+        ) {
             checker.report(function, "Function $name must have exactly one DSL annotation.")
         } else
             when {
@@ -237,23 +419,95 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
                         )
 
                 listAnnotation != null ->
-                    listFunction(function, member.environment, listAnnotation, checker)
-                        ?.let(
-                            listProperties::add,
-                        )
+                    resolveListEntry(function, member.environment, listAnnotation, checker)?.let {
+                        resolved ->
+                        val existing = listProperties.firstOrNull { it.name == resolved.resultName }
+                        if (existing == null) {
+                            listProperties += resolved.property
+                        } else if (
+                            !checker.sameType(
+                                existing.elementType,
+                                resolved.property.elementType,
+                            )
+                        ) {
+                            checker.report(
+                                function,
+                                "List entry ${function.simpleName.asString()} targets ${resolved.resultName} with an incompatible element type.",
+                            )
+                        } else {
+                            existing.entries += resolved.property.entries
+                        }
+                    }
+
+                mapAnnotation != null ->
+                    mapFunction(function, member.environment, mapAnnotation, checker)?.let {
+                        resolved ->
+                        val existing = mapProperties.firstOrNull { it.name == resolved.resultName }
+                        if (existing == null) {
+                            mapProperties += resolved.property
+                        } else if (
+                            !checker.sameType(
+                                existing.keyType,
+                                resolved.property.keyType,
+                            ) ||
+                                !checker.sameType(
+                                    existing.valueType,
+                                    resolved.property.valueType,
+                                )
+                        ) {
+                            checker.report(
+                                function,
+                                "Map entry ${function.simpleName.asString()} targets ${resolved.resultName} with incompatible key or value types.",
+                            )
+                        } else {
+                            existing.entries += resolved.property.entries
+                        }
+                    }
+
+                setAnnotation != null ->
+                    setFunction(function, member.environment, setAnnotation, checker)?.let {
+                        resolved ->
+                        val existing = setProperties.firstOrNull { it.name == resolved.resultName }
+                        if (existing == null) {
+                            setProperties += resolved.property
+                        } else if (
+                            !checker.sameType(
+                                existing.elementType,
+                                resolved.property.elementType,
+                            )
+                        ) {
+                            checker.report(
+                                function,
+                                "Set entry ${function.simpleName.asString()} targets ${resolved.resultName} with an incompatible element type.",
+                            )
+                        } else {
+                            existing.entries += resolved.property.entries
+                        }
+                    }
 
                 else ->
                     checker.report(
                         function,
-                        "Function $name must be annotated with @DslChild, @DslValue or @DslList.",
+                        "Function $name must be annotated with @DslChild, @DslValue, @DslList, @DslMap, or @DslSet.",
                     )
             }
+    }
+
+    for ([name, scopes] in childScopes.groupBy { it.name }) {
+        if (scopes.size > 1) {
+            checker.report(
+                spec,
+                "DslBuilder interface $specName overloads child-scope function $name; child scopes require distinct names.",
+            )
+        }
     }
 
     val resultNames = buildList {
         requiredProperties.mapTo(this) { it.name }
         valueProperties.mapTo(this) { it.name }
         listProperties.mapTo(this) { it.name }
+        mapProperties.mapTo(this) { it.name }
+        setProperties.mapTo(this) { it.name }
         childScopes.mapTo(this) { it.name }
     }
     for ([name, count] in resultNames.groupingBy { it }.eachCount()) {
@@ -264,6 +518,8 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         addAll(requiredProperties.map { it.name })
         addAll(valueProperties.map { it.name })
         addAll(listProperties.map { it.name })
+        addAll(mapProperties.map { it.name })
+        addAll(setProperties.map { it.name })
     }
     for (scope in childScopes) {
         if (scope.name in generatedPropertyNames) {
@@ -310,7 +566,47 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
     for (name in scopeOwners.keys.intersect(childOwners.keys)) {
         checker.report(spec, "Named list scope $name conflicts with an unscoped child helper.")
     }
+    for (property in mapProperties) {
+        if (property.scopeName.isEmpty()) continue
+        val previous = scopeOwners.putIfAbsent(property.scopeName, property.name)
+        if (previous != null || property.scopeName in hierarchy.functionNames(spec)) {
+            checker.report(
+                spec,
+                "Named collection scope ${property.scopeName} conflicts with another DSL function.",
+            )
+        }
+    }
+    for (property in setProperties) {
+        if (property.scopeName.isEmpty()) continue
+        val previous = scopeOwners.putIfAbsent(property.scopeName, property.name)
+        if (previous != null || property.scopeName in hierarchy.functionNames(spec)) {
+            checker.report(
+                spec,
+                "Named collection scope ${property.scopeName} conflicts with another DSL function.",
+            )
+        }
+    }
 
+    if (typeVariables.isNotEmpty()) {
+        propertyAliases.firstOrNull()?.let { alias ->
+            checker.report(
+                spec,
+                "Property alias ${alias.name} cannot be generated for generic DslBuilder $specName; use a function alias instead.",
+            )
+        }
+    }
+    if (names.generateCopy) {
+        mapProperties
+            .firstOrNull {
+                it.childBuildMode && (it.converter != null || it.child?.copyFunctionName == null)
+            }
+            ?.let { property ->
+                checker.report(
+                    spec,
+                    "Generated copy requires a converter-free builder-valued map child with copy helpers for property ${property.name}.",
+                )
+            }
+    }
     if (!checker.valid) return handled(checker)
 
     val resultSupertype = resolveResultSupertype(spec, annotation, checker, checkSubclassing = true)
@@ -321,7 +617,11 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         requiredProperties.forEach { add(it.name to it.typeName) }
         valueProperties.forEach { add(it.name to it.typeName) }
         listProperties.forEach { add(it.name to LIST.parameterizedBy(it.elementTypeName)) }
-        childScopes.forEach { add(it.name to it.child.resultType) }
+        mapProperties.forEach {
+            add(it.name to MAP.parameterizedBy(it.keyTypeName, it.valueTypeName))
+        }
+        setProperties.forEach { add(it.name to SET.parameterizedBy(it.elementTypeName)) }
+        childScopes.forEach { add(it.name to it.child.resultTypeName) }
     }
     val resolvedResultPropertyTypes = buildMap {
         for (property in requiredProperties) put(property.name, property.type)
@@ -329,6 +629,14 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         for (property in listProperties) put(
             property.name,
             checker.immutableListType(property.elementType),
+        )
+        for (property in mapProperties) put(
+            property.name,
+            checker.immutableMapType(property.keyType, property.valueType),
+        )
+        for (property in setProperties) put(
+            property.name,
+            checker.immutableSetType(property.elementType),
         )
         // A child scope's property type is the generated concrete result
         // class, which is not resolvable while it is generated. Its declared
@@ -494,14 +802,43 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         }
     }
     if (!checker.valid) return handled(checker)
+    val requestedResultVisibility = annotation.requestedVisibility("resultVisibility", visibility)
     val resultVisibility =
+        if (names.generateResult) {
+            restrictiveVisibility(
+                listOfNotNull(
+                    requestedResultVisibility,
+                    resultSupertype?.visibility,
+                    *childScopes.map { it.child.resultVisibility }.toTypedArray(),
+                ),
+            )
+        } else {
+            restrictiveVisibility(
+                listOfNotNull(
+                    requestedResultVisibility,
+                    resolvedResult.visibility,
+                    *childScopes.map { it.child.resultVisibility }.toTypedArray(),
+                ),
+            )
+        }
+    val builderVisibility =
         restrictiveVisibility(
-            listOfNotNull(
+            listOf(
+                annotation.requestedVisibility("builderVisibility", visibility),
                 visibility,
-                resultSupertype?.visibility,
-                *childScopes.map { it.child.resultVisibility }.toTypedArray(),
+                scopeVisibility,
             ),
         )
+    val blockReceiverVisibility = if (scopeDeclaration != null) scopeVisibility else visibility
+    val functionVisibility =
+        restrictiveVisibility(
+            listOf(
+                annotation.requestedVisibility("functionVisibility", visibility),
+                blockReceiverVisibility,
+                resultVisibility,
+            ),
+        )
+    val inlineAllowed = builderVisibility == KModifier.PUBLIC
 
     // Every generated name is registered in the file context, which backs
     // both the uniqueness of generated names and the aliasing of
@@ -511,13 +848,26 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
             declarationsInPackage(resolver, packageName).mapTo(mutableSetOf()) {
                 it.simpleName.asString()
             },
+            packageName,
         )
     specMemberNames.forEach(context::register)
-    context.register(names.builderName)
-    context.register(names.resultName)
+    propertyAliases.forEach { context.register(it.name) }
+    functionAliases.forEach { context.register(it.name) }
+    context.registerType(names.builderName)
+    if (names.generateResult) context.registerType(names.resultName)
     if (names.functionName.isNotEmpty()) context.register(names.functionName)
+    if (names.generateCopy) {
+        context.register(names.copyName)
+        context.register(names.editName)
+    }
     for (property in listProperties) {
         for (child in property.children) context.register(child.functionName)
+    }
+    for (property in mapProperties) {
+        property.child?.let { child ->
+            context.register(property.entryName.takeIf { it.isNotEmpty() } ?: child.elementName)
+        }
+        property.children.forEach { context.register(it.elementName) }
     }
     for (property in valueProperties) {
         property.contextParameters.forEach { context.register(it.name) }
@@ -525,7 +875,6 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
     }
     for (property in listProperties) {
         property.contextParameters.forEach { context.register(it.name) }
-        property.appendParameterName?.let(context::register)
     }
     for (scope in childScopes) scope.contextParameters.forEach { context.register(it.name) }
     for (property in valueProperties) {
@@ -541,7 +890,31 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
                     packageName,
                     "${names.builderName}${property.name.replaceFirstChar { it.uppercase() }}Scope",
                 )
-            context.register(property.scopeTypeName!!.simpleName)
+            context.registerType(property.scopeTypeName!!.simpleName)
+            context.register(property.scopeName)
+        }
+    }
+    for (property in mapProperties) {
+        property.fieldName = context.fileName("${property.name}Field")
+        if (property.scopeName.isNotEmpty()) {
+            property.scopeTypeName =
+                ClassName(
+                    packageName,
+                    "${names.builderName}${property.name.replaceFirstChar { it.uppercase() }}Scope",
+                )
+            context.registerType(property.scopeTypeName!!.simpleName)
+            context.register(property.scopeName)
+        }
+    }
+    for (property in setProperties) {
+        property.fieldName = context.fileName("${property.name}Field")
+        if (property.scopeName.isNotEmpty()) {
+            property.scopeTypeName =
+                ClassName(
+                    packageName,
+                    "${names.builderName}${property.name.replaceFirstChar { it.uppercase() }}Scope",
+                )
+            context.registerType(property.scopeTypeName!!.simpleName)
             context.register(property.scopeName)
         }
     }
@@ -564,7 +937,23 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
     GENERATED_NAMES.forEach(context::register)
 
     val builderTypeName = names.builderType(packageName)
-    val resultTypeName = names.resultType(packageName)
+    val resultClassName = names.resultType(packageName)
+    val resultTypeName =
+        if (names.generateResult) resultClassName.withTypeArguments(typeVariables)
+        else resolvedResult.typeName
+    if (!names.generateResult && resolvedResult.factory == null) {
+        val declaration = resolvedResult.declaration
+        if (
+            declaration == null ||
+                !checker.validateExternalResultConstructor(
+                    spec,
+                    declaration,
+                    resolvedResultPropertyTypes,
+                )
+        ) {
+            return handled(checker)
+        }
+    }
     reserveGeneratedNames(
         spec,
         resolver,
@@ -577,40 +966,235 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
         checker,
     )
     if (!checker.valid) return handled(checker)
+    val useAnnotations = checker.useAnnotations(spec)
+    val markerType = annotation?.type("marker")?.takeUnless { it.isUnit() }
+    val markerAnnotation =
+        if (markerType == null) {
+            null
+        } else {
+            if (markerType.isError) {
+                checker.reportUnresolved(spec, "@DslBuilder.marker is not resolvable yet.")
+                return handled(checker)
+            }
+            val markerDeclaration =
+                checker.expandAliases(markerType).declaration as? KSClassDeclaration
+            if (markerDeclaration == null || !checker.isVisible(markerDeclaration)) {
+                checker.report(
+                    spec,
+                    "@DslBuilder.marker must reference a visible annotation class.",
+                )
+                return handled(checker)
+            }
+            AnnotationSpec.builder(markerDeclaration.toClassName()).build()
+        }
+    val markerAnnotations = listOfNotNull(markerAnnotation)
+    val builderAnnotations =
+        mergeAnnotations(
+            listOf(
+                useAnnotations,
+                checker.carrierAnnotations(
+                    spec,
+                    "@DslBuilder.builderAnnotations",
+                    annotation?.typeArray("builderAnnotations").orEmpty(),
+                ),
+                markerAnnotations,
+            ),
+        )
+    val resultAnnotations =
+        mergeAnnotations(
+            listOf(
+                checker.carrierAnnotations(
+                    spec,
+                    "@DslBuilder.resultAnnotations",
+                    annotation?.typeArray("resultAnnotations").orEmpty(),
+                ),
+            ),
+        )
+    val functionAnnotations =
+        mergeAnnotations(
+            listOf(
+                checker.carrierAnnotations(
+                    spec,
+                    "@DslBuilder.functionAnnotations",
+                    annotation?.typeArray("functionAnnotations").orEmpty(),
+                ),
+            ),
+        )
     val builderType =
-        builderType(
+        emitBuilderType(
             specTypeName,
             builderTypeName,
+            typeVariables,
             resultTypeName,
-            listOf(visibility),
-            resultVisibility,
+            builderVisibility,
+            restrictiveVisibility(listOf(builderVisibility, resultVisibility)),
             requiredProperties,
             valueProperties,
             listProperties,
             childScopes,
             buildHook,
             context,
+            mapProperties = mapProperties,
+            setProperties = setProperties,
+            factory = if (names.generateResult) null else resolvedResult.factory,
+            generateCopy = names.generateCopy,
+            copySourceTypeName = resultTypeName,
+            typeAnnotations = builderAnnotations,
         )
-    val resultType =
-        resultType(
+    val resultTypeSpec =
+        if (names.generateResult) {
+            resultType(
+                resultClassName,
+                resultVisibility,
+                resultProperties,
+                supertypeTypeName,
+                supertypeOverrides,
+                typeVariables,
+                typeAnnotations = resultAnnotations,
+            )
+        } else {
+            null
+        }
+    val mergeFunction =
+        spec.annotation(DSL_MERGEABLE_ANNOTATION)?.let { mergeAnnotation ->
+            val sourceByName = specProperties.associateBy { it.declaration.simpleName.asString() }
+            val mergeProperties = mutableListOf<MergePropertyModel>()
+            for ([propertyName, propertyTypeName] in resultProperties) {
+                val source = sourceByName[propertyName]?.declaration
+                val propertyModel =
+                    checker.mergeProperty(
+                        source ?: spec,
+                        propertyName,
+                        propertyTypeName,
+                        resolvedResultPropertyTypes[propertyName],
+                        source?.annotation(DSL_MERGE_ANNOTATION),
+                    ) ?: return handled(checker)
+                mergeProperties += propertyModel
+            }
+            val methodName = mergeAnnotation.mergeMethodName()
+            if (!isSimpleIdentifier(methodName)) {
+                checker.report(spec, "@DslMergeable.methodName must be a simple identifier.")
+                return handled(checker)
+            }
+            context.register(methodName)
+            emitMergeFunction(
+                resultTypeName,
+                typeVariables,
+                mergeProperties,
+                methodName,
+                mergeAnnotation.boolean("reuseEqual") ?: true,
+                resultVisibility,
+                context,
+            )
+        }
+    val elementFunctions =
+        emitElementFunctions(
+            blockReceiverTypeName,
+            functionVisibility,
+            listProperties,
+            context,
+            inline = inlineAllowed,
+            typeVariables = typeVariables,
+            memberOwnerType = memberOwnerTypeName,
+        )
+    val collectionFunctions =
+        emitCollectionFunctions(
+            blockReceiverTypeName,
+            functionVisibility,
+            mapProperties,
+            setProperties,
+            context,
+            inline = inlineAllowed,
+            typeVariables = typeVariables,
+            memberOwnerType = memberOwnerTypeName,
+        )
+    val propertyChildFunctions =
+        emitPropertyChildFunctions(
+            blockReceiverTypeName,
+            functionVisibility,
+            valueProperties,
+            context,
+            inline = inlineAllowed,
+            typeVariables = typeVariables,
+            memberOwnerType = memberOwnerTypeName,
+        )
+    val aliasProperties =
+        emitPropertyAliases(
+            blockReceiverTypeName,
+            functionVisibility,
+            propertyAliases,
+            memberOwnerTypeName,
+        )
+    val aliasFunctions =
+        emitFunctionAliases(
+            blockReceiverTypeName,
+            functionVisibility,
+            functionAliases,
+            context,
+            memberOwnerType = memberOwnerTypeName,
+            typeVariables = typeVariables,
+        )
+    val copyFunctions =
+        emitCopyFunctions(
+            names,
+            typeVariables,
             resultTypeName,
+            builderTypeName,
+            blockReceiverTypeName,
+            builderVisibility,
             resultVisibility,
-            resultProperties,
-            supertypeTypeName,
-            supertypeOverrides,
+            blockReceiverVisibility,
+            context,
         )
-    val elementFunctions = elementFunctions(specTypeName, visibility, listProperties, context)
+    val variantFunctions = mutableListOf<FunSpec>()
+    val variantProperties = mutableListOf<PropertySpec>()
+    for (member in specProperties) {
+        val variants = member.declaration.annotation(DSL_VARIANTS_ANNOTATION) ?: continue
+        val emitted =
+            checker.emitPropertyVariants(
+                member.declaration,
+                variants,
+                blockReceiverTypeName,
+                functionVisibility,
+                memberOwnerType = memberOwnerTypeName,
+                typeVariables = typeVariables,
+            ) ?: continue
+        variantFunctions += emitted.functions
+        variantProperties += emitted.properties
+    }
+    for (member in hierarchy.allFunctions(spec)) {
+        val variants = member.declaration.annotation(DSL_VARIANTS_ANNOTATION) ?: continue
+        val emitted =
+            checker.emitFunctionVariants(
+                member.declaration,
+                member.environment,
+                variants,
+                blockReceiverTypeName,
+                functionVisibility,
+                context,
+                memberOwnerType = memberOwnerTypeName,
+                typeVariables = typeVariables,
+            ) ?: continue
+        variantFunctions += emitted.functions
+        variantProperties += emitted.properties
+    }
+    variantFunctions.forEach { context.register(it.name) }
+    variantProperties.forEach { context.register(it.name) }
     val buildFunction =
         if (names.generateFunction) {
-            buildFunction(
+            emitBuildFunction(
                 names,
-                specTypeName,
-                resultVisibility,
+                typeVariables,
+                blockReceiverTypeName,
                 builderTypeName,
                 resultTypeName,
+                functionVisibility,
                 requiredProperties,
+                valueProperties,
                 requireConfiguration,
                 context,
+                inline = inlineAllowed,
+                annotations = functionAnnotations,
             )
         } else {
             null
@@ -646,10 +1230,45 @@ internal fun DslProcessor.generate(spec: KSClassDeclaration, resolver: Resolver)
             )
             .apply { fileOptIns(optInDeclarations)?.let(::addAnnotation) }
             .addType(builderType)
-            .apply { namedListScopes(visibility, listProperties).forEach(::addType) }
+            .apply {
+                namedListScopes(
+                        functionVisibility,
+                        listProperties,
+                        typeVariables,
+                        markerAnnotations,
+                    )
+                    .forEach(::addType)
+            }
+            .apply {
+                emitNamedMapScopes(
+                        functionVisibility,
+                        mapProperties,
+                        context,
+                        typeVariables,
+                        markerAnnotations,
+                    )
+                    .forEach(::addType)
+            }
+            .apply {
+                emitNamedSetScopes(
+                        functionVisibility,
+                        setProperties,
+                        typeVariables,
+                        markerAnnotations,
+                    )
+                    .forEach(::addType)
+            }
             .addFunctions(elementFunctions.functions)
+            .addFunctions(collectionFunctions.functions)
+            .addFunctions(propertyChildFunctions)
+            .addFunctions(aliasFunctions)
+            .addFunctions(copyFunctions)
+            .addFunctions(variantFunctions)
+            .apply { mergeFunction?.let(::addFunction) }
             .addProperties(elementFunctions.shorthands)
-            .addType(resultType)
+            .addProperties(aliasProperties)
+            .addProperties(variantProperties)
+            .apply { resultTypeSpec?.let(::addType) }
             .apply {
                 buildFunction?.let(::addFunction)
                 context.applyTo(this)

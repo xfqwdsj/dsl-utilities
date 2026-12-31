@@ -6,7 +6,9 @@ import com.squareup.kotlinpoet.FileSpec
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.MemberName
 import com.squareup.kotlinpoet.NameAllocator
+import com.squareup.kotlinpoet.ParameterizedTypeName
 import com.squareup.kotlinpoet.PropertySpec
+import com.squareup.kotlinpoet.TypeName
 
 internal class ElementFunctions(
     val functions: List<FunSpec>,
@@ -27,8 +29,10 @@ internal class Instantiation(
  */
 internal class FileContext(
     private val packageNames: Set<String>,
+    internal val generatedPackage: String,
 ) {
     private val names = mutableSetOf<String>()
+    private val localTypes = mutableSetOf<String>()
     private val fileAllocator = NameAllocator()
     private val aliases = mutableListOf<AliasRequest>()
     private val aliasNames = mutableMapOf<String, String>()
@@ -43,6 +47,12 @@ internal class FileContext(
             fileAllocator.newName(name)
             aliasAllocator.newName(name)
         }
+    }
+
+    /** Registers a type declared in this generated file, which needs no import alias. */
+    fun registerType(name: String) {
+        register(name)
+        localTypes += name
     }
 
     /** Allocates a file-level name, such as a backing field. */
@@ -60,9 +70,9 @@ internal class FileContext(
      * same name; a name that is in scope in the generated file receives an alias.
      */
     fun member(member: MemberName): CodeBlock {
-        val code = CodeBlock.of("%M", member)
-        if (isShadowed(member.simpleName)) aliasOfMember(member)
-        return code
+        // KotlinPoet can shorten same-package references even with an aliased import.
+        return if (isShadowed(member.simpleName)) CodeBlock.of("%N", aliasOfMember(member))
+        else CodeBlock.of("%M", member)
     }
 
     /**
@@ -77,6 +87,30 @@ internal class FileContext(
         if (!isShadowed(type.simpleName) && !isShadowed(topLevelName)) return code
         aliasOfType(type)
         return code
+    }
+
+    /** Renders a type expression while applying the same alias protection as [expression]. */
+    fun type(type: TypeName): CodeBlock {
+        val className =
+            when (type) {
+                is ClassName -> type
+                is ParameterizedTypeName -> type.rawType
+                else -> return CodeBlock.of("%T", type)
+            }
+        if (
+            className.simpleName in localTypes ||
+                className.topLevelClassName().simpleName in localTypes
+        ) {
+            return CodeBlock.of("%T", type)
+        }
+        if (
+            !isShadowed(className.simpleName) &&
+                !isShadowed(className.topLevelClassName().simpleName)
+        ) {
+            return CodeBlock.of("%T", type)
+        }
+        aliasOfType(className)
+        return CodeBlock.of("%T", type)
     }
 
     fun applyTo(builder: FileSpec.Builder) {

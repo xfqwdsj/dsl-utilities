@@ -5,11 +5,8 @@ import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.google.devtools.ksp.symbol.Modifier
-import com.google.devtools.ksp.symbol.Variance
 import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.ContextParameter
-import com.squareup.kotlinpoet.MUTABLE_LIST
-import com.squareup.kotlinpoet.ParameterizedTypeName.Companion.parameterizedBy
 
 /** Context parameters constrain calls to the override and stay outside the result model. */
 internal fun Checker.contextParameters(
@@ -27,7 +24,6 @@ internal fun Checker.contextParameters(
 private fun writeParameter(
     function: KSFunctionDeclaration,
     environment: Map<KSTypeParameter, KSType>,
-    annotationName: String,
     checker: Checker,
 ): Pair<String, KSType>? {
     val name = function.simpleName.asString()
@@ -38,12 +34,12 @@ private fun writeParameter(
     ) {
         checker.report(
             function,
-            "$annotationName function $name must have one value parameter, no receiver and no type parameters.",
+            "@DslValue function $name must have one value parameter, no receiver and no type parameters.",
         )
         return null
     }
     if (Modifier.SUSPEND in function.modifiers) {
-        checker.report(function, "$annotationName function $name must not be suspend.")
+        checker.report(function, "@DslValue function $name must not be suspend.")
         return null
     }
     val returnType =
@@ -53,12 +49,12 @@ private fun writeParameter(
     if (returnType?.isError == true) {
         checker.reportUnresolved(
             function,
-            "The return type of $annotationName function $name is not resolvable yet.",
+            "The return type of @DslValue function $name is not resolvable yet.",
         )
         return null
     }
     if (returnType?.isUnit() != true) {
-        checker.report(function, "$annotationName function $name must return Unit.")
+        checker.report(function, "@DslValue function $name must return Unit.")
         return null
     }
     val parameter = function.parameters.single()
@@ -66,7 +62,7 @@ private fun writeParameter(
     if (parameterName == null || parameter.isVararg || parameter.hasDefault) {
         checker.report(
             function,
-            "$annotationName function $name must declare a named, non-vararg parameter without a default.",
+            "@DslValue function $name must declare a named, non-vararg parameter without a default.",
         )
         return null
     }
@@ -74,7 +70,7 @@ private fun writeParameter(
     if (type.isError) {
         checker.reportUnresolved(
             function,
-            "The parameter type of $annotationName function $name is not resolvable yet.",
+            "The parameter type of @DslValue function $name is not resolvable yet.",
         )
         return null
     }
@@ -82,7 +78,7 @@ private fun writeParameter(
 }
 
 /** A function command writes a result property whose name is explicit. */
-private fun resultName(
+internal fun resultName(
     function: KSFunctionDeclaration,
     annotation: KSAnnotation,
     annotationName: String,
@@ -121,8 +117,7 @@ internal fun valueFunction(
         )
         return null
     }
-    val [parameterName, type] =
-        writeParameter(function, environment, "@DslValue", checker) ?: return null
+    val [parameterName, type] = writeParameter(function, environment, checker) ?: return null
     val resolved = checker.expandAliases(type)
     if (!resolved.isMarkedNullable) {
         checker.report(
@@ -152,64 +147,6 @@ internal fun valueFunction(
         setterName = function.simpleName.asString(),
         setterParameterName = parameterName,
         contextParameters = checker.contextParameters(function, environment) ?: return null,
-    )
-}
-
-/** Builds the model for a DSL function that appends one list element. */
-internal fun listFunction(
-    function: KSFunctionDeclaration,
-    environment: Map<KSTypeParameter, KSType>,
-    annotation: KSAnnotation,
-    checker: Checker,
-): ListProperty? {
-    val name = resultName(function, annotation, "@DslList", checker) ?: return null
-    if (
-        annotation.typeArray("children").isNotEmpty() ||
-            !annotation.string("scopeName").isNullOrEmpty() ||
-            listOf("hook", "validator").any { annotation.type(it)?.isUnit() == false } ||
-            !annotation.string("message").isNullOrEmpty()
-    ) {
-        checker.report(
-            function,
-            "@DslList function ${function.simpleName.asString()} only accepts resultName.",
-        )
-        return null
-    }
-    val [parameterName, type] =
-        writeParameter(function, environment, "@DslList", checker) ?: return null
-    val resolved = checker.expandAliases(type)
-    val typeName =
-        checker.renderTypeName(
-            function.parameters.single(),
-            type,
-            function.parameters.single().type.resolve(),
-        ) ?: return null
-    val listType =
-        checker.resolver.getClassDeclarationByName(
-            checker.resolver.getKSNameFromString(MUTABLE_LIST.canonicalName),
-        )
-            ?: run {
-                checker.reportUnresolved(function, "MutableList is not resolvable yet.")
-                return null
-            }
-    val argument =
-        checker.resolver.getTypeArgument(
-            checker.resolver.createKSTypeReferenceFromKSType(resolved),
-            Variance.INVARIANT,
-        )
-    return ListProperty(
-        name = name,
-        typeName = MUTABLE_LIST.parameterizedBy(typeName),
-        type = listType.asType(listOf(argument)),
-        elementTypeName = typeName,
-        elementType = resolved,
-        validator = null,
-        hook = null,
-        message = checker.message(annotation, name),
-        children = emptyList(),
-        scopeName = "",
-        appendName = function.simpleName.asString(),
-        appendParameterName = parameterName,
-        contextParameters = checker.contextParameters(function, environment) ?: return null,
+        sourceAnnotations = checker.declarationAnnotations(function),
     )
 }

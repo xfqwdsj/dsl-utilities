@@ -254,6 +254,84 @@ internal fun Checker.buildHook(spec: KSClassDeclaration, hookType: KSType?): Ins
     return Instantiation(declaration.toClassName())
 }
 
+/** Resolved type arguments and instantiation of a `DslFactory` object. */
+internal class FactoryContract(
+    val instantiation: Instantiation,
+    val sourceType: KSType?,
+    val resultType: KSType?,
+)
+
+/** Resolves an object implementing `DslFactory`, reporting unsupported declarations. */
+internal fun Checker.factory(
+    symbol: KSNode,
+    role: String,
+    factoryType: KSType?,
+): FactoryContract? {
+    if (factoryType == null || factoryType.isUnit()) return null
+    val resolved = expandAliases(factoryType)
+    if (resolved.isError) {
+        reportUnresolved(symbol, "$role is not resolvable yet.")
+        return null
+    }
+    val declaration =
+        resolved.declaration as? KSClassDeclaration
+            ?: run {
+                report(symbol, "$role must reference an object or companion object.")
+                return null
+            }
+    if (!declaration.isCompanionObject && declaration.classKind != ClassKind.OBJECT) {
+        report(symbol, "$role must reference an object or companion object.")
+        return null
+    }
+    if (declaration.typeParameters.isNotEmpty()) {
+        report(symbol, "$role must not declare type parameters.")
+        return null
+    }
+    val arguments = findSuperTypeArguments(declaration, symbol, DSL_FACTORY_NAME)
+    if (arguments == null) {
+        report(symbol, "$role must implement DslFactory.")
+        return null
+    }
+    if (arguments.size != 2) {
+        report(symbol, "$role must implement DslFactory with two type arguments.")
+        return null
+    }
+    if (arguments.any { it == null || it.isError }) {
+        reportUnresolved(symbol, "A type argument of $role is not resolvable yet.")
+        return null
+    }
+    if (declaration.qualifiedName == null || !isVisible(declaration)) {
+        report(symbol, "$role is not visible from generated code.")
+        return null
+    }
+    return FactoryContract(
+        singletonObject(symbol, role, declaration) ?: return null,
+        arguments[0]!!.let(::expandAliases),
+        arguments[1]!!.let(::expandAliases),
+    )
+}
+
+/** Resolves an object or companion object reference for generated code. */
+internal fun Checker.singletonObject(
+    symbol: KSNode,
+    role: String,
+    declaration: KSClassDeclaration,
+): Instantiation? {
+    if (!declaration.isCompanionObject && declaration.classKind != ClassKind.OBJECT) {
+        report(symbol, "$role must reference an object or companion object.")
+        return null
+    }
+    if (declaration.qualifiedName == null) {
+        report(symbol, "$role has no qualified name.")
+        return null
+    }
+    if (!isVisible(declaration)) {
+        report(symbol, "$role is not visible from generated code.")
+        return null
+    }
+    return Instantiation(declaration.toClassName())
+}
+
 private fun Checker.singletonInstantiation(
     property: KSPropertyDeclaration,
     propertyName: String,

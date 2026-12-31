@@ -6,12 +6,14 @@ import com.google.devtools.ksp.symbol.KSAnnotation
 import com.google.devtools.ksp.symbol.KSClassDeclaration
 import com.google.devtools.ksp.symbol.KSDeclaration
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeParameter
 import com.google.devtools.ksp.symbol.Modifier
 import com.google.devtools.ksp.symbol.Visibility
 import com.squareup.kotlinpoet.ANY
 import com.squareup.kotlinpoet.KModifier
+import com.squareup.kotlinpoet.TypeName
 import com.squareup.kotlinpoet.ksp.toClassName
 
 /**
@@ -223,7 +225,12 @@ internal fun DslProcessor.childScope(
                 )
                 return null
             }
-    val child = resolveChild(childDeclaration, checker) ?: return null
+    val childTypeArguments =
+        receiverType.arguments
+            .takeIf { it.size == childDeclaration.typeParameters.size }
+            ?.mapNotNull { it.type?.resolve() }
+            ?.takeIf { it.size == childDeclaration.typeParameters.size }
+    val child = resolveChild(childDeclaration, checker, childTypeArguments) ?: return null
     val declaredParameters = parameters.dropLast(1)
     if (declaredParameters.size != child.required.size) {
         checker.report(
@@ -274,7 +281,26 @@ internal fun DslProcessor.childScope(
         blockTypeName,
         child,
         checker.contextParameters(function, environment) ?: return null,
+        checker.declarationAnnotations(function),
     )
+}
+
+/**
+ * Returns the receiver type arguments of a child block type when it names [declaration] directly
+ * and supplies the declaration's type-parameter count.
+ */
+internal fun Checker.childBlockTypeArguments(
+    blockType: KSType,
+    declaration: KSClassDeclaration,
+): List<KSType>? {
+    val expanded = expandAliases(blockType)
+    val receiver =
+        expanded.arguments.firstOrNull()?.type?.resolve()?.let(::expandAliases) ?: return null
+    if (receiver.declaration.qualifiedName != declaration.qualifiedName) return null
+    if (receiver.arguments.size != declaration.typeParameters.size) return null
+    return receiver.arguments.map { argument ->
+        argument.type?.resolve() ?: return null
+    }
 }
 
 /**
@@ -285,6 +311,7 @@ internal fun DslProcessor.childScope(
 internal fun DslProcessor.resolveChild(
     declaration: KSClassDeclaration,
     checker: Checker,
+    typeArguments: List<KSType>? = null,
 ): ChildSpec? {
     val specName = declaration.simpleName.asString()
     val annotation = declaration.annotation(DSL_BUILDER_ANNOTATION)
@@ -299,13 +326,6 @@ internal fun DslProcessor.resolveChild(
         checker.report(
             declaration,
             "@DslBuilder applies to interfaces, but $specName is a ${declaration.classKind}.",
-        )
-        return null
-    }
-    if (declaration.typeParameters.isNotEmpty()) {
-        checker.report(
-            declaration,
-            "Child DslBuilder interface $specName must not declare type parameters.",
         )
         return null
     }
@@ -331,26 +351,50 @@ internal fun DslProcessor.resolveChild(
     }
     val hierarchy = Hierarchy(checker, reportedStarProjections)
     val required = mutableListOf<RequiredProperty>()
+    val promoted = mutableListOf<ValueProperty>()
     for (member in
         hierarchy.allProperties(declaration).filter { hierarchy.isAbstract(it.declaration) }) {
         val property = member.declaration
-        if (property.isMutable) continue
+        val propertyName = property.simpleName.asString()
         val declarationType = property.type.resolve()
         val type = checker.substituteType(declarationType, member.environment)
-        val typeName = checker.renderTypeName(property, type, declarationType) ?: return null
-        required +=
-            RequiredProperty(
-                property.simpleName.asString(),
-                typeName,
-                checker.expandAliases(type),
-                null,
-                "",
-            )
+        if (property.isMutable) {
+            val dslValue = property.annotation(DSL_VALUE_ANNOTATION) ?: continue
+            if (property.annotation(DSL_PARAMETER_ANNOTATION) == null) continue
+            promoted +=
+                valueProperty(propertyName, property, type, declarationType, dslValue, checker)
+                    ?: return null
+        } else {
+            required +=
+                requiredProperty(propertyName, property, type, declarationType, null, checker)
+                    ?: return null
+        }
     }
+    val defaultTypeArguments = typeVariables(declaration)
+    val resolvedTypeArguments: List<TypeName> =
+        if (typeArguments != null && typeArguments.size == declaration.typeParameters.size) {
+            typeArguments.map { argument ->
+                checker.renderTypeName(declaration, argument) ?: return null
+            }
+        } else {
+            defaultTypeArguments
+        }
+    val specTypeName = declaration.toClassName()
+    val builderTypeName = names.builderType(packageName)
+    val resultTypeName = names.resultType(packageName).withTypeArguments(resolvedTypeArguments)
+    val elementName =
+        annotation.string("elementName").takeUnless { it.isNullOrEmpty() }
+            ?: decapitalize(derivedBaseName(specName))
+    val copyFunctionName =
+        if (annotation.boolean("generateCopy") == true) {
+            annotation.string("copyName").takeUnless { it.isNullOrEmpty() } ?: "toBuilder"
+        } else {
+            null
+        }
     return ChildSpec(
-        functionName = decapitalize(derivedBaseName(specName)),
-        specTypeName = declaration.toClassName(),
-        builderType = names.builderType(packageName),
+        functionName = elementName,
+        specTypeName = specTypeName,
+        builderType = builderTypeName,
         resultType = names.resultType(packageName),
         resultSupertype = resultSupertype?.type,
         specType = declaration.asType(emptyList()),
@@ -362,6 +406,103 @@ internal fun DslProcessor.resolveChild(
                 hierarchy.abstractFunctions(declaration).any {
                     it.declaration.annotation(DSL_CHILD_ANNOTATION) != null
                 },
+        builderTypeName = builderTypeName.withTypeArguments(resolvedTypeArguments),
+        resultTypeName = resultTypeName,
+        elementName = elementName,
+        copyFunctionName = copyFunctionName,
+        callableParameters =
+            orderedRequiredProperties(required).map { it.toCallableParameter() } +
+                promoted.sortedWith(compareBy { it.parameterOrder }).map {
+                    it.toCallableParameter()
+                },
+        blockReceiverTypeName = specTypeName.withTypeArguments(resolvedTypeArguments),
+    )
+}
+
+/** Resolves a `@DslChild` annotation placed on a mutable value property. */
+internal fun DslProcessor.resolvePropertyChild(
+    property: KSPropertyDeclaration,
+    propertyName: String,
+    propertyType: KSType,
+    propertyTypeName: TypeName,
+    annotation: KSAnnotation,
+    checker: Checker,
+): PropertyChildSpec? {
+    val explicit = annotation.type("child")?.takeUnless { it.isUnit() }
+    val childDeclaration =
+        if (explicit != null) {
+            if (explicit.isError) {
+                checker.reportUnresolved(
+                    property,
+                    "The child of property $propertyName is not resolvable yet.",
+                )
+                return null
+            }
+            checker.expandAliases(explicit).declaration as? KSClassDeclaration
+        } else {
+            val typeDeclaration = checker.expandAliases(propertyType).declaration
+            val packageName = typeDeclaration.packageName.asString()
+            val simple = "${typeDeclaration.simpleName.asString()}Dsl"
+            val qualified = if (packageName.isEmpty()) simple else "$packageName.$simple"
+            checker.resolver.getClassDeclarationByName(
+                checker.resolver.getKSNameFromString(qualified),
+            )
+        }
+    if (childDeclaration == null) {
+        checker.report(
+            property,
+            "@DslChild property $propertyName requires child because no matching DslBuilder interface was found for $propertyTypeName.",
+        )
+        return null
+    }
+    val child = resolveChild(childDeclaration, checker) ?: return null
+    val converterType = annotation.type("converter")?.takeUnless { it.isUnit() }
+    val converter =
+        if (converterType != null) {
+            val contract =
+                checker.factory(
+                    property,
+                    "The @DslChild.converter of property $propertyName",
+                    converterType,
+                ) ?: return null
+            val sourceName = contract.sourceType?.declaration?.qualifiedName?.asString()
+            val acceptedSource =
+                sourceName == child.resultType.canonicalName ||
+                    (child.resultSupertype != null &&
+                        contract.sourceType?.isAssignableFrom(child.resultSupertype) == true)
+            if (!acceptedSource) {
+                checker.report(
+                    property,
+                    "The converter of property $propertyName must accept ${child.resultType.canonicalName}.",
+                )
+                return null
+            }
+            if (
+                contract.resultType == null || !propertyType.isAssignableFrom(contract.resultType)
+            ) {
+                checker.report(
+                    property,
+                    "The converter of property $propertyName must return $propertyTypeName.",
+                )
+                return null
+            }
+            contract.instantiation
+        } else {
+            if (!acceptsChildResult(propertyType, child, checker)) {
+                checker.report(
+                    property,
+                    "Child ${child.specTypeName.simpleName} produces ${child.resultType.simpleName}, which is not assignable to property $propertyName.",
+                )
+                return null
+            }
+            null
+        }
+    return PropertyChildSpec(
+        child = child,
+        converter = converter,
+        functionName = propertyName,
+        contextParameters = emptyList(),
+        annotations = emptyList(),
     )
 }
 

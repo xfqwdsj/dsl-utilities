@@ -375,7 +375,7 @@ class AliasHandlingTest {
         assertNotNull(builder, "RepeatedAnnotationDslBuilder.kt was not generated")
         val text = builder.readText()
         val occurrences = Regex("@RepeatTypeMark").findAll(text).count()
-        assertEquals(6, occurrences, text)
+        assertEquals(10, occurrences, text)
     }
 
     @Test
